@@ -1,0 +1,26 @@
+# DON'T BLINK
+
+A small 3D horror game for the browser that you control with your eyes.
+
+A creature stalks you through a dark maze. It can only move when you aren't looking at it. Your webcam tracks your eyes: the flashlight follows where you look, and when you blink, the creature rushes at you. If you stare for too long, your eyes tire and you blink anyway. Collect the 4 cold lights, then find the exit.
+
+## Play
+
+The game is one file, `dont-blink.html`. Serve the folder locally and open it in Chrome; browsers only allow the webcam on `localhost` or HTTPS:
+
+```
+python -m http.server 8777
+```
+
+Then go to http://localhost:8777/dont-blink.html and click **Play with eye tracking**.
+
+**Controls:** WASD to move, Shift to run, mouse to look (click to lock the mouse), **C** to recalibrate. Without a webcam, hold Space to close your eyes.
+
+## How the eye tracking works
+
+- **Face zoom:** the game finds your face in the webcam image, crops in on it, and keeps following it as you move.
+- **Landmarks:** [MediaPipe Face Landmarker](https://developers.google.com/mediapipe/solutions/vision/face_landmarker) finds 478 points on your face, including your irises, plus your head rotation and blinks.
+- **3D gaze model:** each frame, the game works out where your eyes are in 3D, how your head is turned, and where your irises point. It then calculates where that line of sight hits the screen.
+- **Calibration:** you follow a grid of dots, then a few more dots from three head positions. This teaches the model your eyes, your screen size, your webcam's field of view and which way your head rotation is reported, so the aim holds when you move your head.
+
+Everything runs in the browser, and no video leaves your computer. Three.js and MediaPipe load from public CDNs.

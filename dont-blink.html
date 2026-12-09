@@ -1,0 +1,562 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>DON'T BLINK</title>
+<style>
+html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:Georgia,serif;color:#ccc}
+canvas{display:block}
+#overlay{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:rgba(0,0,0,.94);z-index:10;text-align:center;padding:20px}
+h1{font-size:72px;color:#a00;letter-spacing:10px;margin:0 0 10px;text-shadow:0 0 24px #f00}
+#overlay p{max-width:640px;line-height:1.5}
+button{background:#200;color:#eee;border:1px solid #800;padding:12px 28px;font-size:18px;margin:8px;cursor:pointer;font-family:inherit}
+button:hover{background:#400}
+#lid{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;z-index:5}
+#vig{position:fixed;inset:0;pointer-events:none;z-index:4;background:radial-gradient(ellipse at center,transparent 35%,rgba(0,0,0,.95) 100%)}
+#red{position:fixed;inset:0;pointer-events:none;z-index:4;background:#a00;opacity:0}
+#hud{position:fixed;left:16px;top:12px;z-index:6;font-size:16px;text-shadow:0 0 4px #000}
+#strain{position:fixed;left:16px;top:58px;width:180px;height:6px;background:#222;z-index:6}
+#strain div{height:100%;width:0;background:#a00}
+#cam{display:none}
+#cropview{position:fixed;right:12px;bottom:12px;width:180px;height:180px;transform:scaleX(-1);border:1px solid #400;opacity:.6;z-index:21;display:none}
+#cropview.big{right:auto;bottom:auto;left:50%;top:58%;width:320px;height:320px;margin-left:-160px;opacity:1;border-color:#a00}
+#gaze{position:fixed;width:16px;height:16px;border:1px solid rgba(255,80,80,.6);border-radius:50%;z-index:6;pointer-events:none;transform:translate(-50%,-50%);display:none}
+#msg{position:fixed;top:38%;width:100%;text-align:center;font-size:30px;color:#c33;z-index:6;pointer-events:none;opacity:0;transition:opacity .6s}
+#calib{position:fixed;inset:0;background:#000;z-index:20;display:none}
+#ctxt{position:absolute;top:30%;width:100%;text-align:center;font-size:30px;color:#c33}
+#cdot{position:absolute;width:26px;height:26px;border-radius:50%;background:#f22;box-shadow:0 0 18px #f00;transform:translate(-50%,-50%);transition:left .45s ease,top .45s ease}
+#cdot.shrink{animation:shrink 1.5s ease-in forwards}
+@keyframes shrink{from{width:34px;height:34px}to{width:8px;height:8px}}
+#status{color:#888;font-size:14px;min-height:20px}
+</style></head>
+<body>
+<div id="overlay">
+  <h1>DON'T BLINK</h1>
+  <p>It only moves when you aren't looking at it.<br>Your <b>eyes</b> aim the flashlight. When you <b>blink</b>, it rushes you.<br>
+  Your eyes will tire if you stare too long. Collect the <span style="color:#6cf">4 cold lights</span>, then find the exit.</p>
+  <p style="font-size:14px;color:#888">WASD move · mouse look (click to lock) · webcam tracks your gaze and blinks<br>No webcam? Hold SPACE to close your eyes; the flashlight follows the mouse centre.</p>
+  <div><button id="btnEye">Play with eye tracking</button><button id="btnNo">Play without camera</button></div>
+  <div id="status"></div>
+</div>
+<div id="vig"></div><div id="red"></div><div id="lid"></div>
+<div id="hud"><div id="keys">Lights: 0 / 4</div><div id="eyes" style="font-size:13px;color:#888"></div></div>
+<div id="strain"><div></div></div>
+<video id="cam" playsinline muted></video>
+<div id="gaze"></div>
+<div id="msg"></div>
+<div id="calib"><div id="ctxt"></div><div id="cdot"></div></div>
+
+<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js"}}</script>
+<script type="module">
+import * as THREE from 'three';
+
+// ---------- MAP ----------
+const MAP=[
+"###############",
+"#P..#.....#..K#",
+"#.#.#.###.#.#.#",
+"#.#...#...#.#.#",
+"#.#####.###.#.#",
+"#...#...#...#.#",
+"###.#.###.###.#",
+"#K..#...#.....#",
+"#.#####.###.#.#",
+"#.....#.#M..#.#",
+"#####.#.#.#.#.#",
+"#.....#...#.#.#",
+"#.#########.#.#",
+"#K.........K#E#",
+"###############"];
+const CELL=4, H=3.6, R=MAP.length, C=MAP[0].length;
+const isWall=(c,r)=>r<0||c<0||r>=R||c>=C||MAP[r][c]==='#';
+const cellOf=(x,z)=>[Math.round(x/CELL),Math.round(z/CELL)];
+
+// ---------- RENDERER ----------
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+document.body.prepend(renderer.domElement);
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x000000);scene.fog=new THREE.FogExp2(0x020203,0.07);
+const camera=new THREE.PerspectiveCamera(70,innerWidth/innerHeight,0.05,80);
+scene.add(camera);
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+
+function grimeTex(base,stain){
+  const cv=document.createElement('canvas');cv.width=cv.height=256;const g=cv.getContext('2d');
+  g.fillStyle=base;g.fillRect(0,0,256,256);
+  for(let i=0;i<4000;i++){const v=Math.random()*40|0;g.fillStyle=`rgba(${v},${v},${v},.25)`;g.fillRect(Math.random()*256,Math.random()*256,2,2)}
+  for(let i=0;i<14;i++){g.fillStyle=stain;const x=Math.random()*256;g.fillRect(x,Math.random()*120,2+Math.random()*4,60+Math.random()*190)}
+  for(let i=0;i<8;i++){g.beginPath();g.fillStyle='rgba(20,8,6,.35)';g.arc(Math.random()*256,Math.random()*256,10+Math.random()*30,0,7);g.fill()}
+  const t=new THREE.CanvasTexture(cv);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.colorSpace=THREE.SRGBColorSpace;return t;
+}
+const wallMat=new THREE.MeshStandardMaterial({map:grimeTex('#6b6558','rgba(40,20,10,.35)'),roughness:.95});
+const floorTex=grimeTex('#3a3530','rgba(60,10,10,.3)');floorTex.repeat.set(C,R);
+const floorMat=new THREE.MeshStandardMaterial({map:floorTex,roughness:1});
+
+// walls (instanced)
+const wallCount=MAP.join('').split('#').length-1;
+const walls=new THREE.InstancedMesh(new THREE.BoxGeometry(CELL,H,CELL),wallMat,wallCount);
+let wi=0;const m4=new THREE.Matrix4();
+let start=[1,1],monStart=[9,9],exitCell=[13,13];const keyCells=[];
+for(let r=0;r<R;r++)for(let c=0;c<C;c++){
+  const ch=MAP[r][c];
+  if(ch==='#'){m4.makeTranslation(c*CELL,H/2,r*CELL);walls.setMatrixAt(wi++,m4)}
+  if(ch==='P')start=[c,r];if(ch==='M')monStart=[c,r];if(ch==='E')exitCell=[c,r];if(ch==='K')keyCells.push([c,r]);
+}
+scene.add(walls);
+const floor=new THREE.Mesh(new THREE.PlaneGeometry(C*CELL,R*CELL),floorMat);floor.rotation.x=-Math.PI/2;floor.position.set((C-1)*CELL/2,0,(R-1)*CELL/2);scene.add(floor);
+const ceil=new THREE.Mesh(new THREE.PlaneGeometry(C*CELL,R*CELL),new THREE.MeshStandardMaterial({color:0x151412,roughness:1}));ceil.rotation.x=Math.PI/2;ceil.position.set(floor.position.x,H,floor.position.z);scene.add(ceil);
+
+scene.add(new THREE.HemisphereLight(0x223040,0x100806,0.12));
+
+// flashlight
+const flash=new THREE.SpotLight(0xfff1d6,16,28,0.38,0.55,1);
+scene.add(flash);scene.add(flash.target);
+
+// collectible lights
+const keys=keyCells.map(([c,r])=>{
+  const g=new THREE.Group();
+  const orb=new THREE.Mesh(new THREE.SphereGeometry(0.22,16,16),new THREE.MeshBasicMaterial({color:0x88ccff}));
+  const pl=new THREE.PointLight(0x5599ff,2.5,6,1.5);g.add(orb,pl);g.position.set(c*CELL,1.3,r*CELL);scene.add(g);return g;
+});
+// exit door
+const door=new THREE.Mesh(new THREE.BoxGeometry(2,3,.2),new THREE.MeshStandardMaterial({color:0x220000,emissive:0x330000}));
+door.position.set(exitCell[0]*CELL,1.5,exitCell[1]*CELL+1.9);scene.add(door);
+const doorLight=new THREE.PointLight(0xff2200,0,8,1.5);doorLight.position.set(exitCell[0]*CELL,2.5,exitCell[1]*CELL+1);scene.add(doorLight);
+
+// ---------- MONSTER ----------
+const monster=new THREE.Group();
+const skin=new THREE.MeshStandardMaterial({color:0xcfc8b8,roughness:.8});
+const dark=new THREE.MeshStandardMaterial({color:0x0a0a0a,roughness:1});
+const body=new THREE.Mesh(new THREE.CylinderGeometry(.22,.38,2.2,8),dark);body.position.y=1.3;monster.add(body);
+const head=new THREE.Mesh(new THREE.SphereGeometry(.3,16,16),skin);head.scale.set(.85,1.25,.9);head.position.y=2.65;monster.add(head);
+const mouth=new THREE.Mesh(new THREE.BoxGeometry(.22,.1,.05),new THREE.MeshBasicMaterial({color:0x000000}));mouth.position.set(0,2.5,.27);monster.add(mouth);
+const eyeMat=new THREE.MeshBasicMaterial({color:0xff1100});
+for(const s of[-1,1]){
+  const e=new THREE.Mesh(new THREE.SphereGeometry(.05,8,8),eyeMat);e.position.set(s*.1,2.72,.25);monster.add(e);
+  const arm=new THREE.Mesh(new THREE.CylinderGeometry(.05,.03,1.9,6),skin);arm.position.set(s*.42,1.5,.1);arm.rotation.z=s*.12;arm.rotation.x=-.25;monster.add(arm);
+}
+const mLight=new THREE.PointLight(0xff0000,.6,3,2);mLight.position.set(0,2.7,.5);monster.add(mLight);
+scene.add(monster);
+
+// ---------- STATE ----------
+const player={x:0,z:0,yaw:Math.PI,pitch:0};
+let collected=0,state='menu',strain=0,forcedBlink=0,useCam=false,t0=0,watchedT=0;
+const keysDown={};
+addEventListener('keydown',e=>{keysDown[e.code]=true;if(e.code==='Space')e.preventDefault()});
+addEventListener('keyup',e=>keysDown[e.code]=false);
+renderer.domElement.addEventListener('click',()=>{if(state==='play')renderer.domElement.requestPointerLock()?.catch?.(()=>{})});
+addEventListener('mousemove',e=>{if(document.pointerLockElement===renderer.domElement){player.yaw-=e.movementX*.0022;player.pitch=Math.max(-1.2,Math.min(1.2,player.pitch-e.movementY*.0022))}});
+
+function reset(){
+  player.x=start[0]*CELL;player.z=start[1]*CELL;player.yaw=Math.PI;player.pitch=0;
+  monster.position.set(monStart[0]*CELL,0,monStart[1]*CELL);
+  collected=0;keys.forEach(k=>k.visible=true);strain=0;doorLight.intensity=0;
+  document.getElementById('keys').textContent='Lights: 0 / 4';
+}
+
+// ---------- EYE TRACKING (MediaPipe Face Landmarker) ----------
+const video=document.getElementById('cam');
+let landmarker=null,lastVT=-1;
+const eye={blink:0,gx:0,gy:0,face:false,closed:false,bb:0.15,samples:null,model:null,err:null,stable:0,lost:0};
+// ---- face zoom: crop the camera frame to a square around the face and feed that to the tracker ----
+const CROP_PX=512;
+const cropCv=document.createElement('canvas');cropCv.width=cropCv.height=CROP_PX;cropCv.id='cropview';
+const cctx=cropCv.getContext('2d',{willReadFrequently:false});
+document.body.appendChild(cropCv);
+const crop={x:0,y:0,side:0,ok:false}; // in video pixels (square)
+function updateCrop(L,vw,vh){
+  let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
+  for(const p of L){const x=p.x*vw,y=p.y*vh;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}
+  const cx=(x0+x1)/2,cy=(y0+y1)/2-(y1-y0)*0.08; // bias up toward the eyes
+  let side=Math.min(Math.max(x1-x0,y1-y0)*1.45,vw,vh);
+  const tx=Math.max(0,Math.min(vw-side,cx-side/2)),ty=Math.max(0,Math.min(vh-side,cy-side/2));
+  if(!crop.ok){crop.x=tx;crop.y=ty;crop.side=side;crop.ok=true;return}
+  // follow the face smoothly; snap if it jumped far
+  const far=Math.hypot(tx-crop.x,ty-crop.y)>crop.side*0.3;const k=far?1:0.12;
+  crop.x+=(tx-crop.x)*k;crop.y+=(ty-crop.y)*k;crop.side+=(side-crop.side)*k;
+}
+function drawPreview(L,vw,vh){ // overlay the tracked eye points on the zoomed view
+  if(!L)return;cctx.fillStyle='#0f0';
+  const s=CROP_PX/crop.side;
+  for(const i of[33,133,362,263,159,145,386,374]){cctx.fillRect((L[i].x*vw-crop.x)*s-2,(L[i].y*vh-crop.y)*s-2,4,4)}
+  cctx.fillStyle='#f22';for(const i of[468,473]){cctx.beginPath();cctx.arc((L[i].x*vw-crop.x)*s,(L[i].y*vh-crop.y)*s,4,0,7);cctx.fill()}
+}
+// One Euro filter: smooths jitter when the gaze is still, stays responsive when it moves fast
+class OneEuro{constructor(minCut=1.0,beta=2.5,dCut=1.0){this.mc=minCut;this.b=beta;this.dc=dCut;this.x=null;this.dx=0;this.t=0}
+  a(c,dt){const r=2*Math.PI*c*dt;return r/(r+1)}
+  f(x,t){if(this.x===null){this.x=x;this.t=t;return x}const dt=Math.max(1e-3,t-this.t);this.t=t;
+    const dx=(x-this.x)/dt;this.dx+=this.a(this.dc,dt)*(dx-this.dx);const c=this.mc+this.b*Math.abs(this.dx);
+    this.x+=this.a(c,dt)*(x-this.x);return this.x}}
+const fx1=new OneEuro(),fy1=new OneEuro();
+// Gaze features: iris position inside each eye (from the 478-point mesh), head rotation and head position
+function features(L,M,vw,vh){
+  const P=i=>[L[i].x*vw,L[i].y*vh];
+  const eyeF=(a,b,i)=>{const p0=P(a),p1=P(b),ir=P(i);const ex=p1[0]-p0[0],ey=p1[1]-p0[1],w2=ex*ex+ey*ey,dx=ir[0]-p0[0],dy=ir[1]-p0[1];
+    return[(dx*ex+dy*ey)/w2,(-dx*ey+dy*ex)/w2]};
+  const l=eyeF(33,133,468),r=eyeF(362,263,473);
+  let yaw=0,pitch=0;if(M){yaw=Math.atan2(M[8],M[10]);pitch=Math.asin(Math.max(-1,Math.min(1,-M[9])))}
+  return[1,l[0],l[1],r[0],r[1],yaw,pitch,L[1].x,L[1].y];
+}
+// ridge regression from features to screen position
+function solve(A,b){const n=b.length,M=A.map((r,i)=>[...r,b[i]]);
+  for(let c=0;c<n;c++){let p=c;for(let r=c+1;r<n;r++)if(Math.abs(M[r][c])>Math.abs(M[p][c]))p=r;[M[c],M[p]]=[M[p],M[c]];
+    for(let r=0;r<n;r++)if(r!==c){const k=M[r][c]/M[c][c];for(let j=c;j<=n;j++)M[r][j]-=k*M[c][j]}}
+  return M.map((r,i)=>r[n]/r[i])}
+function fitModel(X,Y){
+  const d=X[0].length,n=X.length,mu=Array(d).fill(0),sd=Array(d).fill(1);
+  for(let i=1;i<d;i++){mu[i]=X.reduce((s,f)=>s+f[i],0)/n;sd[i]=Math.sqrt(X.reduce((s,f)=>s+(f[i]-mu[i])**2,0)/n)||1}
+  const Z=X.map(f=>f.map((v,i)=>i?(v-mu[i])/sd[i]:1));
+  const A=Array.from({length:d},()=>Array(d).fill(0)),bx=Array(d).fill(0),by=Array(d).fill(0);
+  Z.forEach((z,k)=>{for(let i=0;i<d;i++){bx[i]+=z[i]*Y[k][0];by[i]+=z[i]*Y[k][1];for(let j=0;j<d;j++)A[i][j]+=z[i]*z[j]}});
+  for(let i=1;i<d;i++)A[i][i]+=n*0.02;
+  return{mu,sd,wx:solve(A,bx),wy:solve(A,by)};
+}
+function predict(m,f){let x=0,y=0;f.forEach((v,i)=>{const z=i?(v-m.mu[i])/m.sd[i]:1;x+=z*m.wx[i];y+=z*m.wy[i]});return[x,y]}
+
+// ---- 3D head-compensated gaze model ----
+// Each frame we measure WHERE the eyes are in 3D (from their position and spacing in the video) and HOW the head is
+// rotated (MediaPipe's head-pose matrix). The gaze ray = head rotation × eye-in-head rotation, cast from the eyes,
+// is intersected with the screen plane. Calibration only learns the eye's neutral iris position, its gain and where
+// the screen sits relative to the camera — none of which change when you move your head.
+const IPD_CM=6.3, CAM_HFOV=66*Math.PI/180;
+const axisCheck={x:0,nX:0,y:0,nY:0,nyBase:0.9,flipX:false,flipY:false};
+function scrCm(){return{W:innerWidth/96*2.54,H:innerHeight/96*2.54}} // CSS px ≈ 1/96 inch
+function flipR(R,fx,fy){ // mirror a head-rotation axis (F·R·F)
+  if(fx){R[0][1]*=-1;R[0][2]*=-1;R[1][0]*=-1;R[2][0]*=-1}
+  if(fy){R[1][0]*=-1;R[1][2]*=-1;R[0][1]*=-1;R[2][1]*=-1}
+}
+function geomInputs(L,M,vw,vh,flips=null){
+  const P=i=>[L[i].x*vw,L[i].y*vh];
+  const eyeF=(a,b,i)=>{const p0=P(a),p1=P(b),ir=P(i);const ex=p1[0]-p0[0],ey=p1[1]-p0[1],w2=ex*ex+ey*ey,dx=ir[0]-p0[0],dy=ir[1]-p0[1];
+    return[(dx*ex+dy*ey)/w2,(-dx*ey+dy*ex)/w2]};
+  const l=eyeF(33,133,468),r=eyeF(362,263,473);
+  let R=[[1,0,0],[0,1,0],[0,0,1]];
+  if(M){R=[[M[0],M[4],M[8]],[M[1],M[5],M[9]],[M[2],M[6],M[10]]];
+    for(let c=0;c<3;c++){const n=Math.hypot(R[0][c],R[1][c],R[2][c])||1;for(let r2=0;r2<3;r2++)R[r2][c]/=n}}
+  const a=P(33),b=P(133),c=P(362),d=P(263);
+  const lc=[(a[0]+b[0])/2,(a[1]+b[1])/2],rc=[(c[0]+d[0])/2,(c[1]+d[1])/2];
+  // Self-check of the head-pose axes against the video: when the head turns, the nose tip shifts in the image
+  // toward where the face points. If MediaPipe's rotation disagrees with that over time, mirror that axis.
+  // After head-pose calibration the axes are measured, not guessed: use those.
+  if(M&&(flips||axisCheck.locked)){const fl=flips||axisCheck.locked;flipR(R,fl.x,fl.y)}
+  else if(M){const ipd=Math.hypot(lc[0]-rc[0],lc[1]-rc[1])||1,n=P(1);
+    const nx=(n[0]-(lc[0]+rc[0])/2)/ipd,ny=(n[1]-(lc[1]+rc[1])/2)/ipd;
+    axisCheck.nyBase+=(ny-axisCheck.nyBase)*.01;
+    if(Math.abs(R[0][2])>.08){axisCheck.x+=Math.sign(nx*R[0][2]);axisCheck.nX++}
+    if(Math.abs(ny-axisCheck.nyBase)>.04&&Math.abs(R[1][2])>.05){axisCheck.y+=Math.sign(-(ny-axisCheck.nyBase)*R[1][2]);axisCheck.nY++}
+    if(axisCheck.nX>40)axisCheck.flipX=axisCheck.x<-axisCheck.nX*.3?true:axisCheck.x>axisCheck.nX*.3?false:axisCheck.flipX;
+    if(axisCheck.nY>40)axisCheck.flipY=axisCheck.y<-axisCheck.nY*.3?true:axisCheck.y>axisCheck.nY*.3?false:axisCheck.flipY;
+    flipR(R,axisCheck.flipX,axisCheck.flipY);
+  }
+  const cosYaw=Math.max(.5,Math.abs(R[2][2])/(Math.hypot(R[0][2],R[2][2])||1));
+  const f=(vw/2)/Math.tan(CAM_HFOV/2);
+  const Z=f*IPD_CM/(Math.hypot(lc[0]-rc[0],lc[1]-rc[1])/cosYaw); // distance from camera, cm
+  const mx=(lc[0]+rc[0])/2,my=(lc[1]+rc[1])/2;
+  return{u:(l[0]+r[0])/2,v:(l[1]+r[1])/2,R,E:[(mx-vw/2)*Z/f,-(my-vh/2)*Z/f,-Z]};
+}
+// p=[u0,v0,kx,ky,cx,cy, zScale, screenScale]. The last two exist only after head-pose calibration:
+// zScale corrects the guessed webcam field of view (distance), screenScale the guessed physical screen size.
+function geomPredict(p,g,S=scrCm()){
+  const zs=p[6]??1,ss=p[7]??1;
+  const ax=Math.max(-1.2,Math.min(1.2,p[2]*(g.u-p[0]))),ay=Math.max(-1.2,Math.min(1.2,p[3]*(g.v-p[1])));
+  const dh=[Math.tan(ax),Math.tan(ay),1],R=g.R;
+  const d=[R[0][0]*dh[0]+R[0][1]*dh[1]+R[0][2],R[1][0]*dh[0]+R[1][1]*dh[1]+R[1][2],Math.max(.05,R[2][0]*dh[0]+R[2][1]*dh[1]+R[2][2])];
+  const t=-g.E[2]*zs/d[2],X=g.E[0]+t*d[0],Y=g.E[1]+t*d[1]; // hit point on the screen plane, cm from the camera
+  return[(-X-p[4])/(S.W/2*ss),(Y-p[5])/(S.H/2*ss)]; // camera's +x is the user's left
+}
+function lm(p,res,iters=60){ // Levenberg–Marquardt with a numeric Jacobian
+  const ssq=r=>r.reduce((s,v)=>s+v*v,0);let r=res(p),c=ssq(r),lam=1e-2;const m=p.length;
+  for(let it=0;it<iters;it++){
+    const J=[];for(let j=0;j<m;j++){const h=1e-4*Math.max(1,Math.abs(p[j])),pp=p.slice();pp[j]+=h;const rj=res(pp);J.push(rj.map((v,i)=>(v-r[i])/h))}
+    const A=Array.from({length:m},(_,i)=>Array.from({length:m},(_,j)=>J[i].reduce((s,v,k)=>s+v*J[j][k],0)));
+    const g=J.map(col=>-col.reduce((s,v,k)=>s+v*r[k],0));
+    for(let i=0;i<m;i++)A[i][i]=A[i][i]*(1+lam)+1e-9;
+    const dp=solve(A,g),np=p.map((v,i)=>v+(isFinite(dp[i])?dp[i]:0)),nr=res(np),nc=ssq(nr);
+    if(nc<c){p=np;r=nr;c=nc;lam*=.4}else{lam*=5;if(lam>1e6)break}
+  }
+  return{p,c};
+}
+function fitGeom(G,Y,ext=false,init=null){
+  const S=scrCm(),n=G.length,w=Math.sqrt(n)*.02;
+  const res=p=>{const r=[];for(let k=0;k<n;k++){const q=geomPredict(p,G[k],S);r.push(q[0]-Y[k][0],q[1]-Y[k][1])}
+    if(p.length>6)r.push(w*(p[6]-1),w*(p[7]-1)); // gentle pull toward the default guesses
+    return r};
+  let best=null;
+  if(init)best=lm(init.slice(0,6),res);
+  else{const mu=G.reduce((s,g)=>s+g.u,0)/n,mv=G.reduce((s,g)=>s+g.v,0)/n;
+    for(const sx of[1,-1])for(const sy of[1,-1]){ // try each sign of the eye gains, keep the best fit
+      const f=lm([mu,mv,2.5*sx,2.5*sy,0,-(S.H/2+1)],res);if(!best||f.c<best.c)best=f}}
+  if(ext)best=lm([...best.p,1,1],res);
+  return best.p;
+}
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function calibrate(){
+  const cal=document.getElementById('calib'),dot=document.getElementById('cdot'),txt=document.getElementById('ctxt');
+  cal.style.display='block';dot.style.display='none';
+  // step 1: find the face and zoom in on it before calibrating
+  cropCv.classList.add('big');
+  const t0f=performance.now();
+  while(!(crop.ok&&eye.stable>=30)){
+    const secs=(performance.now()-t0f)/1000;
+    txt.innerHTML='FINDING YOUR FACE…<br><span style="font-size:18px">'+(secs>6?'Still looking — face the camera, sit closer, and make sure your face is lit from the front.':'Look at the screen and hold still.')+'</span>';
+    if(secs>25){txt.textContent='No face found. Press C to try again.';await sleep(2000);cropCv.classList.remove('big');cal.style.display='none';return false}
+    await sleep(100);
+  }
+  txt.innerHTML=`FACE LOCKED · zoomed ${eye.zoom.toFixed(1)}×<br><span style="font-size:18px">Green dots = eye corners and lids, red = your irises</span>`;
+  await sleep(1800);cropCv.classList.remove('big');
+  txt.innerHTML='CALIBRATION<br><span style="font-size:18px">Follow the red dot with your eyes. Keep your head fairly still.</span>';
+  await sleep(2200);txt.textContent='';dot.style.display='block';
+  const X=[],RAW=[],Y=[],bl=[];
+  const runDots=async pts=>{
+    dot.style.display='block';
+    for(const[tx,ty]of pts){
+      dot.style.left=((tx+1)/2*innerWidth)+'px';dot.style.top=((1-ty)/2*innerHeight)+'px';
+      dot.classList.remove('shrink');void dot.offsetWidth;dot.classList.add('shrink');
+      await sleep(650);eye.samples=[];await sleep(850);
+      for(const s of eye.samples){bl.push(s.blink);if(s.blink<.4){X.push(s.f);RAW.push(s.raw);Y.push([tx,ty])}}
+    }
+    eye.samples=null;dot.style.display='none';
+  };
+  // stage 1: natural head position, full grid
+  await runDots([[0,0],[-.85,.8],[.85,.8],[-.85,-.8],[.85,-.8],[0,.8],[0,-.8],[-.85,0],[.85,0],[-.42,.4],[.42,.4],[-.42,-.4],[.42,-.4],[0,0]]);
+  if(X.length<40){txt.textContent='Could not see your eyes well enough. Improve the lighting and press C to retry.';await sleep(2500);cal.style.display='none';return false}
+  // stage 2: head poses. Seeing the same targets from different head positions lets the fit learn how head
+  // movement really affects your gaze (camera distance scale, screen size, head-rotation axes).
+  const home=eye.lastG?eye.lastG.E.slice():[0,0,-55];
+  const poses=[
+    ['Move your head to your LEFT','keep it there and follow the dots'],
+    ['Move your head to your RIGHT','keep it there and follow the dots'],
+    ['Lean CLOSER to the screen','keep it there and follow the dots']];
+  let posesDone=0;
+  for(let i=0;i<poses.length;i++){
+    const t0p=performance.now();let moved=false;
+    while(performance.now()-t0p<9000){
+      const E=eye.lastG?eye.lastG.E:home,dist=Math.hypot(E[0]-home[0],E[1]-home[1],E[2]-home[2]);
+      moved=dist>5;
+      txt.innerHTML=`HEAD POSITION ${i+1} / ${poses.length}<br><span style="font-size:22px">${poses[i][0]}</span><br><span style="font-size:16px;color:${moved?'#6c6':'#888'}">${moved?'✓ Good — hold it there':`moved ${dist.toFixed(0)} cm (aim for 6+)`}</span>`;
+      if(moved&&performance.now()-t0p>1200)break;
+      await sleep(100);
+    }
+    if(moved)posesDone++;
+    txt.innerHTML=`<span style="font-size:18px">${poses[i][1]}</span>`;await sleep(500);txt.textContent='';
+    await runDots([[0,0],[-.85,.8],[.85,.8],[-.85,-.8],[.85,-.8]]);
+  }
+  txt.textContent='Computing…';await sleep(30);
+  bl.sort((a,b)=>a-b);eye.bb=bl[Math.floor(bl.length/2)];
+  const errOf=pr=>Y.reduce((s,y,k)=>{const p=pr(k);return s+Math.hypot(p[0]-y[0],p[1]-y[1])},0)/Y.length;
+  // try both orientations of each head-rotation axis; the head-pose data shows which one is right
+  let best=null;
+  for(const fx of[false,true])for(const fy of[false,true]){
+    const Gf=RAW.map(r=>geomInputs(r.L,r.M,r.vw,r.vh,{x:fx,y:fy}));
+    const p=fitGeom(Gf,Y),e=errOf(k=>geomPredict(p,Gf[k]));
+    if(!best||e<best.e)best={fx,fy,Gf,p,e};
+    await sleep(0);
+  }
+  axisCheck.locked={x:best.fx,y:best.fy};
+  eye.geom=posesDone>=2?fitGeom(best.Gf,Y,true,best.p):best.p;
+  eye.model=fitModel(X,Y);
+  const linErr=errOf(k=>predict(eye.model,X[k])),geoErr=errOf(k=>geomPredict(eye.geom,best.Gf[k]));
+  // prefer the 3D model (it survives head movement); fall back to the old one only if the 3D fit clearly failed
+  eye.mode=geoErr<=linErr*1.3+0.03?'3d':'linear';
+  eye.err=eye.mode==='3d'?geoErr:linErr;
+  console.log('gaze fit',{linErr,geoErr,mode:eye.mode,params:eye.geom,axes:axisCheck.locked,posesDone});
+  txt.innerHTML=`Calibrated · average error ${(eye.err*50).toFixed(0)}% of the screen${eye.mode==='3d'?' · head-movement compensation ON':''}<br><span style="font-size:16px">Head positions used: ${posesDone} / 3 · Press C any time to recalibrate</span>`;
+  await sleep(1600);cal.style.display='none';txt.textContent='';return true;
+}
+async function startTracking(){
+  const st=document.getElementById('status');
+  st.textContent='Loading eye tracker…';
+  const V='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+  const {FaceLandmarker,FilesetResolver}=await import(V+'/vision_bundle.mjs');
+  const fs=await FilesetResolver.forVisionTasks(V+'/wasm');
+  landmarker=await FaceLandmarker.createFromOptions(fs,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task',delegate:'GPU'},outputFaceBlendshapes:true,outputFacialTransformationMatrixes:true,runningMode:'VIDEO',numFaces:1});
+  st.textContent='Requesting camera…';
+  // ask for the highest resolution the webcam offers, so the zoomed crop keeps real detail
+  video.srcObject=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:1920},height:{ideal:1080},facingMode:'user'}});
+  await video.play();cropCv.style.display='block';document.getElementById('gaze').style.display='block';
+}
+function updateEyes(){
+  if(!landmarker||video.readyState<2||video.currentTime===lastVT)return;
+  lastVT=video.currentTime;
+  const vw=video.videoWidth,vh=video.videoHeight;
+  // zoomed: run the tracker on the face crop; not yet found: run it on the whole frame
+  const zoomed=crop.ok;
+  if(zoomed)cctx.drawImage(video,crop.x,crop.y,crop.side,crop.side,0,0,CROP_PX,CROP_PX);
+  const res=landmarker.detectForVideo(zoomed?cropCv:video,performance.now());
+  if(!zoomed){const s=Math.min(vw,vh);cctx.drawImage(video,(vw-s)/2,(vh-s)/2,s,s,0,0,CROP_PX,CROP_PX)}
+  if(!res.faceBlendshapes||!res.faceBlendshapes.length){
+    eye.face=false;eye.stable=0;
+    if(++eye.lost>8)crop.ok=false; // lost the face: zoom back out and search the whole frame
+    return}
+  eye.lost=0;eye.stable++;
+  // map landmarks from the crop back to full-frame coordinates, so moving the crop never shifts the gaze model
+  const sx=zoomed?crop.side/vw:1,sy=zoomed?crop.side/vh:1,ox=zoomed?crop.x/vw:0,oy=zoomed?crop.y/vh:0;
+  const L=res.faceLandmarks[0].map(p=>({x:ox+p.x*sx,y:oy+p.y*sy,z:p.z}));
+  res.faceLandmarks[0]=L;
+  updateCrop(L,vw,vh);
+  if(zoomed)drawPreview(L,vw,vh);
+  eye.zoom=Math.min(vw,vh)/crop.side;
+  eye.face=true;const c={};for(const k of res.faceBlendshapes[0].categories)c[k.categoryName]=k.score;
+  const blink=(c.eyeBlinkLeft+c.eyeBlinkRight)/2;
+  const M=res.facialTransformationMatrixes&&res.facialTransformationMatrixes[0]?res.facialTransformationMatrixes[0].data:null;
+  const f=features(res.faceLandmarks[0],M,video.videoWidth,video.videoHeight);
+  const g=geomInputs(res.faceLandmarks[0],M,vw,vh);eye.lastG=g;
+  if(eye.samples)eye.samples.push({f,g,blink,raw:{L:res.faceLandmarks[0],M:M?Array.from(M):null,vw,vh}});
+  eye.blink=blink;
+  eye.closed=blink>Math.max(0.4,eye.bb+0.25);
+  if(!eye.closed&&eye.model){ // gaze freezes while blinking
+    const t=performance.now()/1000,[px,py]=eye.mode==='3d'?geomPredict(eye.geom,g):predict(eye.model,f);
+    eye.gx=Math.max(-1,Math.min(1,fx1.f(px,t)));eye.gy=Math.max(-1,Math.min(1,fy1.f(py,t)));
+  }
+}
+
+// ---------- AUDIO ----------
+let ac,heartGain,nextBeat=0;
+function startAudio(){
+  ac=new (window.AudioContext||window.webkitAudioContext)();
+  const g=ac.createGain();g.gain.value=.06;const f=ac.createBiquadFilter();f.type='lowpass';f.frequency.value=180;f.connect(g);g.connect(ac.destination);
+  for(const fr of[48,48.7,72.3]){const o=ac.createOscillator();o.type='sawtooth';o.frequency.value=fr;o.connect(f);o.start()}
+  heartGain=ac.createGain();heartGain.connect(ac.destination);
+}
+function thump(vol){
+  const o=ac.createOscillator(),g=ac.createGain();o.frequency.setValueAtTime(70,ac.currentTime);o.frequency.exponentialRampToValueAtTime(30,ac.currentTime+.15);
+  g.gain.setValueAtTime(vol,ac.currentTime);g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+.2);o.connect(g);g.connect(ac.destination);o.start();o.stop(ac.currentTime+.25);
+}
+function scream(){
+  const len=ac.sampleRate*1.5,b=ac.createBuffer(1,len,ac.sampleRate),d=b.getChannelData(0);
+  for(let i=0;i<len;i++)d[i]=(Math.random()*2-1)*(1-i/len);
+  const n=ac.createBufferSource();n.buffer=b;const g=ac.createGain();g.gain.value=.6;n.connect(g);g.connect(ac.destination);n.start();
+  const o=ac.createOscillator();o.type='sawtooth';o.frequency.setValueAtTime(900,ac.currentTime);o.frequency.exponentialRampToValueAtTime(120,ac.currentTime+1.4);
+  const og=ac.createGain();og.gain.setValueAtTime(.35,ac.currentTime);og.gain.linearRampToValueAtTime(0,ac.currentTime+1.5);o.connect(og);og.connect(ac.destination);o.start();o.stop(ac.currentTime+1.5);
+}
+function chime(){const o=ac.createOscillator(),g=ac.createGain();o.type='sine';o.frequency.value=880;g.gain.setValueAtTime(.15,ac.currentTime);g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+1.2);o.connect(g);g.connect(ac.destination);o.start();o.stop(ac.currentTime+1.3)}
+
+// ---------- HELPERS ----------
+function moveTo(x,z){
+  const rad=.45;
+  const free=(px,pz)=>{for(const dx of[-rad,rad])for(const dz of[-rad,rad]){const [c,r]=cellOf(px+dx,pz+dz);if(isWall(c,r))return false}return true};
+  if(free(x,player.z))player.x=x;if(free(player.x,z))player.z=z;
+}
+function nextStep(from,to){ // BFS on grid
+  const key=(c,r)=>r*C+c,prev=new Map([[key(...from),null]]),q=[from];
+  while(q.length){const [c,r]=q.shift();if(c===to[0]&&r===to[1])break;
+    for(const [dc,dr]of[[1,0],[-1,0],[0,1],[0,-1]]){const n=[c+dc,r+dr];if(!isWall(...n)&&!prev.has(key(...n))){prev.set(key(...n),[c,r]);q.push(n)}}}
+  let cur=to;if(!prev.has(key(...to)))return to;
+  while(true){const p=prev.get(key(...cur));if(!p||(p[0]===from[0]&&p[1]===from[1]))return cur;cur=p}
+}
+const ray=new THREE.Raycaster(),tmp=new THREE.Vector3(),aim=new THREE.Vector2();
+function monsterSeen(){
+  const headPos=tmp.set(monster.position.x,1.9,monster.position.z);
+  const dist=headPos.distanceTo(camera.position);if(dist>24)return false;
+  const p=headPos.clone().project(camera);
+  if(p.z>1||Math.abs(p.x)>1.05||Math.abs(p.y)>1.05)return false;
+  // must be inside the flashlight beam (where your eyes point) unless very close
+  const inBeam=Math.hypot(p.x-aim.x,(p.y-aim.y)*camera.aspect*0.6)<0.42;
+  if(!inBeam&&dist>3)return false;
+  ray.set(camera.position,headPos.clone().sub(camera.position).normalize());ray.far=dist;
+  return ray.intersectObject(walls).length===0;
+}
+const msgEl=document.getElementById('msg');let msgT=0;
+function say(t,dur=2.5){msgEl.textContent=t;msgEl.style.opacity=1;msgT=dur}
+
+function endGame(win){
+  state='over';document.exitPointerLock();
+  const ov=document.getElementById('overlay');
+  setTimeout(()=>{
+    ov.style.display='flex';
+    ov.querySelector('h1').textContent=win?'YOU ESCAPED':'YOU BLINKED';
+    ov.querySelector('p').innerHTML=win?`You got out in ${((performance.now()-t0)/1000).toFixed(0)} seconds.<br>It's still in there. Watching.`:'It was right in front of you the whole time.';
+    document.getElementById('btnEye').textContent=useCam?'Play again (eye tracking)':'Play with eye tracking';
+  },win?200:1600);
+}
+
+// ---------- START ----------
+async function begin(cam){
+  useCam=cam;if(!ac)startAudio();
+  if(cam&&!landmarker){try{await startTracking()}catch(e){console.error(e);document.getElementById('status').textContent='Eye tracking failed ('+e.message+'). Use "Play without camera".';return}}
+  reset();document.getElementById('overlay').style.display='none';
+  if(cam&&!eye.model){state='calib';await calibrate()}
+  state='play';t0=performance.now();
+  renderer.domElement.requestPointerLock()?.catch?.(()=>{});
+  say(cam?'Find the 4 cold lights. Don\'t blink.':'Hold SPACE to close your eyes',3);
+}
+addEventListener('keydown',async e=>{
+  if(e.code==='KeyC'&&useCam&&landmarker&&state==='play'){state='calib';document.exitPointerLock();await calibrate();state='play';t0+=0}
+});
+document.getElementById('btnEye').onclick=()=>begin(true);
+document.getElementById('btnNo').onclick=()=>begin(false);
+
+// ---------- LOOP ----------
+const clock=new THREE.Clock();const lid=document.getElementById('lid'),red=document.getElementById('red'),gazeEl=document.getElementById('gaze'),strainBar=document.querySelector('#strain div'),eyesEl=document.getElementById('eyes');
+let lidV=0,shake=0,jumpT=0;
+function loop(){
+  requestAnimationFrame(loop);
+  const dt=Math.min(clock.getDelta(),.05),now=performance.now()/1000;
+  if(useCam)updateEyes();
+  if(state==='play'){
+    // movement
+    const sp=(keysDown.ShiftLeft?4.2:2.6)*dt;let fx=0,fz=0;
+    if(keysDown.KeyW)fz-=1;if(keysDown.KeyS)fz+=1;if(keysDown.KeyA)fx-=1;if(keysDown.KeyD)fx+=1;
+    if(fx||fz){const l=Math.hypot(fx,fz);fx/=l;fz/=l;const s=Math.sin(player.yaw),c=Math.cos(player.yaw);moveTo(player.x+(fx*c+fz*s)*sp,player.z+(-fx*s+fz*c)*sp)}
+    const bob=(fx||fz)?Math.sin(now*9)*.04:0;
+    // eyes
+    let closed=useCam?(eye.closed||!eye.face):!!keysDown.Space;
+    if(forcedBlink>0){forcedBlink-=dt;closed=true}
+    strain=closed?Math.max(0,strain-dt*1.5):strain+dt/9;
+    if(strain>=1){forcedBlink=.7;strain=.6;say('Your eyes burn… you blink.',2)}
+    lidV+=((closed?1:0)-lidV)*Math.min(1,dt*18);lid.style.opacity=lidV;
+    strainBar.style.width=(strain*100)+'%';
+    renderer.domElement.style.filter=strain>.6?`blur(${((strain-.6)*12).toFixed(1)}px)`:'none';
+    eyesEl.textContent=useCam?(eye.face?(closed?'eyes: CLOSED':'eyes: open')+(eye.err!=null?` · gaze error ~${(eye.err*50).toFixed(0)}%${eye.mode==='3d'?' · head-compensated':''} · C = recalibrate`:''):'no face detected — it can move!'):'eyes: '+(closed?'CLOSED':'open')+' (SPACE)';
+    // camera
+    shake*=.9;
+    camera.position.set(player.x+(Math.random()-.5)*shake,1.65+bob+(Math.random()-.5)*shake,player.z);
+    camera.rotation.set(player.pitch,player.yaw,0,'YXZ');camera.updateMatrixWorld();
+    // gaze-driven flashlight
+    if(useCam){aim.set(eye.gx,eye.gy);gazeEl.style.left=((aim.x+1)/2*innerWidth)+'px';gazeEl.style.top=((1-aim.y)/2*innerHeight)+'px'}else aim.set(0,0);
+    const dir=new THREE.Vector3(aim.x,aim.y,.5).unproject(camera).sub(camera.position).normalize();
+    flash.position.copy(camera.position).addScaledVector(new THREE.Vector3(.2,-.25,0).applyQuaternion(camera.quaternion),1);
+    flash.target.position.copy(camera.position).addScaledVector(dir,10);
+    flash.intensity=Math.random()<.015?1.5:16*(1-strain*.4);
+    // monster
+    const seen=!closed&&monsterSeen();
+    const mdx=player.x-monster.position.x,mdz=player.z-monster.position.z,md=Math.hypot(mdx,mdz);
+    monster.rotation.y=Math.atan2(mdx,mdz);
+    if(!seen){
+      const speed=closed?7.5:2.1;
+      const from=cellOf(monster.position.x,monster.position.z),to=cellOf(player.x,player.z);
+      let tx=player.x,tz=player.z;
+      if(from[0]!==to[0]||from[1]!==to[1]){const n=nextStep(from,to);tx=n[0]*CELL;tz=n[1]*CELL}
+      const vx=tx-monster.position.x,vz=tz-monster.position.z,vl=Math.hypot(vx,vz)||1,st=Math.min(vl,speed*dt);
+      monster.position.x+=vx/vl*st;monster.position.z+=vz/vl*st;
+      head.rotation.z=0;watchedT=0;
+    }else{
+      watchedT+=dt;head.rotation.z=Math.sin(now*40)*.08*Math.min(1,watchedT); // twitches under your gaze
+      if(md<6)shake=Math.max(shake,.05*(6-md)/6);
+    }
+    red.style.opacity=Math.max(0,(5-md)/5)*.25;
+    if(now>nextBeat){thump(Math.min(1,.15+Math.max(0,(14-md)/14)));nextBeat=now+Math.max(.32,Math.min(1.4,md/10))}
+    if(md<1.1){state='dying';jumpT=0;scream();lid.style.opacity=0;renderer.domElement.style.filter='none'}
+    // keys
+    keys.forEach(k=>{if(!k.visible)return;k.position.y=1.3+Math.sin(now*2+k.position.x)*.15;
+      if(Math.hypot(k.position.x-player.x,k.position.z-player.z)<1){k.visible=false;collected++;chime();
+        document.getElementById('keys').textContent=`Lights: ${collected} / 4`;
+        say(collected<4?'Something stirs.':'The exit is open. RUN.');
+        if(collected===4)doorLight.intensity=4}});
+    if(collected===4&&Math.hypot(exitCell[0]*CELL-player.x,exitCell[1]*CELL-player.z)<1.4)endGame(true);
+  }else if(state==='dying'){
+    jumpT+=dt;
+    camera.position.set(player.x,1.65,player.z);
+    const p=new THREE.Vector3(monster.position.x,2.55,monster.position.z);camera.lookAt(p);
+    monster.position.x+=(player.x+Math.sin(player.yaw)*-.6-monster.position.x)*.3;
+    monster.position.z+=(player.z+Math.cos(player.yaw)*-.6-monster.position.z)*.3;
+    monster.rotation.y=Math.atan2(player.x-monster.position.x,player.z-monster.position.z);
+    head.scale.set(.85+jumpT*.4,1.25+jumpT*.6,.9);mouth.scale.y=1+jumpT*8;
+    camera.position.x+=(Math.random()-.5)*.08;camera.position.y+=(Math.random()-.5)*.08;
+    flash.position.copy(camera.position);flash.target.position.copy(p);flash.intensity=12;
+    red.style.opacity=.3+Math.random()*.3;
+    if(jumpT>1.4){red.style.opacity=0;lid.style.opacity=1;head.scale.set(.85,1.25,.9);mouth.scale.y=1;endGame(false)}
+  }
+  if(msgT>0){msgT-=dt;if(msgT<=0)msgEl.style.opacity=0}
+  renderer.render(scene,camera);
+}
+reset();camera.position.set(player.x,1.65,player.z);loop();
+</script>
+</body></html>
