@@ -4,6 +4,8 @@ A small 3D horror game for the browser that you control with your eyes.
 
 A creature stalks you through a dark maze. It can only move when you aren't looking at it. Your webcam tracks your eyes: the flashlight follows where you look, and when you blink, the creature rushes at you. If you stare for too long, your eyes tire and you blink anyway. Collect the 4 cold lights, then find the exit.
 
+Not every light is real. One decoy, placed somewhere new each game, glows a slightly different shade of blue. Pick it up and over 3 seconds it turns into a second creature, which then hunts you the same way as the first.
+
 ## Play
 
 The game is one file, `dont-blink.html`. Serve the folder locally and open it in Chrome; browsers only allow the webcam on `localhost` or HTTPS:
