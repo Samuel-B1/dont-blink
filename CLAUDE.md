@@ -14,7 +14,12 @@ After each change:
 2. Stage everything: `git add -A`
 3. Commit with a short message that says what changed and why, in the imperative mood (for example: "Add head-pose calibration stage").
 4. Push: `git push origin main`
-5. Tell the user what was pushed, with the commit's short hash.
+5. **Confirm it in the chat, every time.** After each successful push to `main`, tell the user plainly that it was committed and pushed. Include:
+   - the commit's short hash and message,
+   - a one-line summary of what changed,
+   - a note that GitHub Pages will update within about a minute: https://samuel-b1.github.io/dont-blink/dont-blink.html
+
+   If the commit or push failed, say that instead, plainly. Never report a push that didn't happen.
 
 Rules:
 - Never force-push, rewrite history, or delete branches.
