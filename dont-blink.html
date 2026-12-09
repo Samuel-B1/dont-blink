@@ -122,7 +122,7 @@ const doorLight=new THREE.PointLight(0xff2200,0,8,1.5);doorLight.position.set(ex
 
 // decoy light: nearly the same colour as the real ones (hue shifted slightly toward teal).
 // Picking it up hatches a second creature.
-const decoyCol=new THREE.Color(0x88ccff).offsetHSL(-0.045,0,0),decoyLightCol=new THREE.Color(0x5599ff).offsetHSL(-0.045,0,0),HATCH_RED=new THREE.Color(0xff1100);
+const decoyCol=new THREE.Color(0x88ccff).offsetHSL(-0.045,0,0),decoyLightCol=new THREE.Color(0x5599ff).offsetHSL(-0.045,0,0);
 // TEST SWITCH: true turns every light into a decoy (the 4 real lights are replaced by decoys), so
 // the exit can never open. Set back to false for the real game.
 const TEST_ALL_DECOYS=true;
@@ -150,16 +150,20 @@ const skin=new THREE.MeshStandardMaterial({color:0xcfc8b8,roughness:.8});
 const dark=new THREE.MeshStandardMaterial({color:0x0a0a0a,roughness:1});
 const mouthMat=new THREE.MeshBasicMaterial({color:0x000000});
 const eyeMat=new THREE.MeshBasicMaterial({color:0xff1100});
-function makeMonster(){
+// tint (optional): {col, light} colours of the orb a creature hatched from; it takes on that colour
+function makeMonster(tint){
   const m=new THREE.Group();
-  const body=new THREE.Mesh(new THREE.CylinderGeometry(.22,.38,2.2,8),dark);body.position.y=1.3;m.add(body);
-  const head=new THREE.Mesh(new THREE.SphereGeometry(.3,16,16),skin);head.scale.set(.85,1.25,.9);head.position.y=2.65;m.add(head);
+  const sk=tint?new THREE.MeshStandardMaterial({color:tint.col,emissive:tint.col.clone().multiplyScalar(.3),roughness:.8}):skin;
+  const dk=tint?new THREE.MeshStandardMaterial({color:tint.light.clone().multiplyScalar(.12),emissive:tint.light.clone().multiplyScalar(.05),roughness:1}):dark;
+  const em=tint?new THREE.MeshBasicMaterial({color:tint.col}):eyeMat;
+  const body=new THREE.Mesh(new THREE.CylinderGeometry(.22,.38,2.2,8),dk);body.position.y=1.3;m.add(body);
+  const head=new THREE.Mesh(new THREE.SphereGeometry(.3,16,16),sk);head.scale.set(.85,1.25,.9);head.position.y=2.65;m.add(head);
   const mouth=new THREE.Mesh(new THREE.BoxGeometry(.22,.1,.05),mouthMat);mouth.position.set(0,2.5,.27);m.add(mouth);
   for(const s of[-1,1]){
-    const e=new THREE.Mesh(new THREE.SphereGeometry(.05,8,8),eyeMat);e.position.set(s*.1,2.72,.25);m.add(e);
-    const arm=new THREE.Mesh(new THREE.CylinderGeometry(.05,.03,1.9,6),skin);arm.position.set(s*.42,1.5,.1);arm.rotation.z=s*.12;arm.rotation.x=-.25;m.add(arm);
+    const e=new THREE.Mesh(new THREE.SphereGeometry(.05,8,8),em);e.position.set(s*.1,2.72,.25);m.add(e);
+    const arm=new THREE.Mesh(new THREE.CylinderGeometry(.05,.03,1.9,6),sk);arm.position.set(s*.42,1.5,.1);arm.rotation.z=s*.12;arm.rotation.x=-.25;m.add(arm);
   }
-  const mLight=new THREE.PointLight(0xff0000,.6,3,2);mLight.position.set(0,2.7,.5);m.add(mLight);
+  const mLight=new THREE.PointLight(tint?tint.light:0xff0000,tint?1.2:.6,tint?4:3,2);mLight.position.set(0,2.7,.5);m.add(mLight);
   m.userData={head,mouth,watchedT:0,active:true};
   scene.add(m);return m;
 }
@@ -577,13 +581,14 @@ function loop(){
       if(!d.hatch){
         g.position.y=1.3+Math.sin(now*2+g.position.x)*.15;
         if(Math.hypot(g.position.x-player.x,g.position.z-player.z)<1){
-          const m=makeMonster();m.userData.active=false;m.position.set(g.position.x,0,g.position.z);m.scale.setScalar(.01);
+          // the creature takes the orb's colour and grows from the exact spot the orb was collected
+          const m=makeMonster({col:d.mat.color.clone(),light:d.pl.color.clone()});m.userData.active=false;
+          m.position.set(g.position.x,0,g.position.z);m.scale.setScalar(.01);
           monsters.push(m);d.hatch={t:0,mon:m};chime();setTimeout(()=>thump(1),400);say('That light was wrong…',3);
         }
       }else{
         const h=d.hatch;h.t+=dt;const k=Math.min(1,h.t/3),m=h.mon;
-        d.mat.color.copy(decoyCol).lerp(HATCH_RED,k);d.pl.color.copy(decoyLightCol).lerp(HATCH_RED,k);
-        d.pl.intensity=2.5+k*4+Math.random()*k*3; // flickers harder as it turns
+        d.pl.intensity=2.5+k*4+Math.random()*k*3; // keeps its colour, flickers harder as it turns
         d.orb.scale.setScalar(1+k*1.2+Math.sin(now*30)*.2*k);
         g.position.y=1.3+k*1.3; // the orb rises as the body grows up beneath it
         m.scale.set(1,Math.max(.01,k),1);m.rotation.y=Math.atan2(player.x-m.position.x,player.z-m.position.z)+Math.sin(now*25)*.2*(1-k);
