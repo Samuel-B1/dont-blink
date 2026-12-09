@@ -4,6 +4,17 @@ A 3D browser horror game controlled by webcam eye tracking. The whole game is `d
 
 GitHub repository: https://github.com/Samuel-B1/dont-blink (private, branch `main`, remote `origin`).
 
+## Before starting any change: pull first
+
+Several people push to this repository. **Before you start work on any change or new feature, fetch and pull the latest `main` from GitHub**, so you build on everyone's current work and the push at the end is a simple fast-forward:
+
+1. Check for uncommitted local changes with `git status`. If there are any, tell the user before pulling. Don't discard them.
+2. Run `git fetch origin`, then `git pull --ff-only origin main`.
+3. If new commits came in, tell the user in one or two lines who made them and what they changed.
+4. If the pull can't fast-forward (local and remote have both moved on), run `git pull --rebase origin main`. If that hits a conflict, stop and show the user the conflicting files. Don't resolve a conflict in someone else's work by guessing, and never discard their commits.
+
+Pull again right before pushing if the work took a long time. If a push is still rejected, pull with rebase and push again; never force-push.
+
 ## Keep GitHub up to date: always
 
 **Every time you change any file in this project, commit and push the change to GitHub before you end your turn.** This is a standing instruction from the owner: you do not need to ask before committing or pushing to `origin/main` here.
