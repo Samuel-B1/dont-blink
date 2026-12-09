@@ -8,13 +8,19 @@ Not every light is real. One decoy, placed somewhere new each game, glows a slig
 
 ## Play
 
-The game is one file, `dont-blink.html`. Serve the folder locally and open it in Chrome; browsers only allow the webcam on `localhost` or HTTPS:
+**Play it online: https://samuel-b1.github.io/dont-blink/**
+
+Open the link in Chrome, click **Play with eye tracking** and allow the camera. Nothing to install; the site is served over HTTPS, so the webcam works.
+
+### Running it locally (for development)
+
+The whole game is one file, `index.html`. Serve the folder and open it in Chrome; browsers only allow the webcam on `localhost` or HTTPS:
 
 ```
 python -m http.server 8777
 ```
 
-Then go to http://localhost:8777/dont-blink.html and click **Play with eye tracking**.
+Then go to http://localhost:8777/ and click **Play with eye tracking**.
 
 **Controls:** WASD to move, Shift to run, mouse to look (click to lock the mouse), **C** to recalibrate. Without a webcam, hold Space to close your eyes.
 

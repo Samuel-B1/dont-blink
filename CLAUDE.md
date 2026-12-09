@@ -1,8 +1,8 @@
 # DON'T BLINK: project instructions for Claude
 
-A 3D browser horror game controlled by webcam eye tracking. The whole game is `dont-blink.html`; `README.md` describes it for players.
+A 3D browser horror game controlled by webcam eye tracking. The whole game is `index.html`, which is the homepage of the live site: https://samuel-b1.github.io/dont-blink/ (GitHub Pages, deployed automatically from `main`). `dont-blink.html` only redirects old links to it. `README.md` describes the game for players.
 
-GitHub repository: https://github.com/Samuel-B1/dont-blink (private, branch `main`, remote `origin`).
+GitHub repository: https://github.com/Samuel-B1/dont-blink (public, branch `main`, remote `origin`).
 
 ## Before starting any change: pull first
 
@@ -28,7 +28,7 @@ After each change:
 5. **Confirm it in the chat, every time.** After each successful push to `main`, tell the user plainly that it was committed and pushed. Include:
    - the commit's short hash and message,
    - a one-line summary of what changed,
-   - a note that GitHub Pages will update within about a minute: https://samuel-b1.github.io/dont-blink/dont-blink.html
+   - a note that GitHub Pages will update within about a minute: https://samuel-b1.github.io/dont-blink/
 
    If the commit or push failed, say that instead, plainly. Never report a push that didn't happen.
 
@@ -48,7 +48,7 @@ Never use more than 75% of the plan's session (5-hour) limit or weekly limit.
 
 ## Running locally
 
-Serve the folder, then open http://localhost:8777/dont-blink.html in Chrome (the webcam only works on localhost or HTTPS):
+For development, serve the folder, then open http://localhost:8777/ in Chrome (the webcam only works on localhost or HTTPS):
 
 ```
 python -m http.server 8777
