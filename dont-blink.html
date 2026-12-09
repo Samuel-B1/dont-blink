@@ -30,12 +30,12 @@ button:hover{background:#400}
 <div id="overlay">
   <h1>DON'T BLINK</h1>
   <p>It only moves when you aren't looking at it.<br>Your <b>eyes</b> aim the flashlight. When you <b>blink</b>, it rushes you.<br>
-  Your eyes will tire if you stare too long. Collect the <span style="color:#6cf">4 cold lights</span>, then find the exit.</p>
+  The longer you keep your eyes open, the darker the world gets, until you choose to blink.<br>It can climb the walls, so look up. Collect the <span style="color:#6cf">4 cold lights</span>, then find the exit.</p>
   <p style="font-size:14px;color:#888">WASD move · mouse look (click to lock) · webcam tracks your gaze and blinks<br>No webcam? Hold SPACE to close your eyes; the flashlight follows the mouse centre.</p>
   <div><button id="btnEye">Play with eye tracking</button><button id="btnNo">Play without camera</button></div>
   <div id="status"></div>
 </div>
-<div id="vig"></div><div id="red"></div><div id="lid"></div>
+<div id="red"></div><div id="lid"></div>
 <div id="hud"><div id="keys">Lights: 0 / 4</div><div id="eyes" style="font-size:13px;color:#888"></div></div>
 <div id="strain"><div></div></div>
 <video id="cam" playsinline muted></video>
@@ -43,9 +43,14 @@ button:hover{background:#400}
 <div id="msg"></div>
 <div id="calib"><div id="ctxt"></div><div id="cdot"></div></div>
 
-<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js"}}</script>
+<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}</script>
 <script type="module">
 import * as THREE from 'three';
+import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js';
+import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
+import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
+import {ShaderPass} from 'three/addons/postprocessing/ShaderPass.js';
+import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 
 // ---------- MAP ----------
 const MAP=[
@@ -69,25 +74,92 @@ const isWall=(c,r)=>r<0||c<0||r>=R||c>=C||MAP[r][c]==='#';
 const cellOf=(x,z)=>[Math.round(x/CELL),Math.round(z/CELL)];
 
 // ---------- RENDERER ----------
-const renderer=new THREE.WebGLRenderer({antialias:true});
-renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+const renderer=new THREE.WebGLRenderer({antialias:false,powerPreference:'high-performance'});
+renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
+renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.7;
+renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
 document.body.prepend(renderer.domElement);
-const scene=new THREE.Scene();scene.background=new THREE.Color(0x000000);scene.fog=new THREE.FogExp2(0x020203,0.07);
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x000000);scene.fog=new THREE.FogExp2(0x030304,0.075);
 const camera=new THREE.PerspectiveCamera(70,innerWidth/innerHeight,0.05,80);
 scene.add(camera);
-addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
 
-function grimeTex(base,stain){
-  const cv=document.createElement('canvas');cv.width=cv.height=256;const g=cv.getContext('2d');
-  g.fillStyle=base;g.fillRect(0,0,256,256);
-  for(let i=0;i<4000;i++){const v=Math.random()*40|0;g.fillStyle=`rgba(${v},${v},${v},.25)`;g.fillRect(Math.random()*256,Math.random()*256,2,2)}
-  for(let i=0;i<14;i++){g.fillStyle=stain;const x=Math.random()*256;g.fillRect(x,Math.random()*120,2+Math.random()*4,60+Math.random()*190)}
-  for(let i=0;i<8;i++){g.beginPath();g.fillStyle='rgba(20,8,6,.35)';g.arc(Math.random()*256,Math.random()*256,10+Math.random()*30,0,7);g.fill()}
-  const t=new THREE.CanvasTexture(cv);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.colorSpace=THREE.SRGBColorSpace;return t;
+// post-processing: bloom on glowing things, then a horror "lens": grain, chromatic aberration, vignette,
+// and the eye-strain darkness (the view closes in and dims the longer you go without blinking)
+const composer=new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene,camera));
+const bloom=new UnrealBloomPass(new THREE.Vector2(innerWidth,innerHeight),.8,.5,.88);composer.addPass(bloom);
+composer.addPass(new OutputPass());
+const lens=new ShaderPass({
+  uniforms:{tDiffuse:{value:null},uTime:{value:0},uDark:{value:0},uRed:{value:0}},
+  vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+  fragmentShader:`uniform sampler2D tDiffuse;uniform float uTime,uDark,uRed;varying vec2 vUv;
+    float rnd(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
+    void main(){
+      vec2 c=vUv-.5;float r=length(c*vec2(1.25,1.));
+      vec2 off=c*r*(.012+uDark*.03);
+      vec3 col=vec3(texture2D(tDiffuse,vUv+off).r,texture2D(tDiffuse,vUv).g,texture2D(tDiffuse,vUv-off).b);
+      float l=dot(col,vec3(.299,.587,.114));col=mix(vec3(l),col,.8)*vec3(.96,1.,1.04);
+      col*=smoothstep(.95,.35,r);                                         // lens vignette
+      col*=1.-smoothstep(mix(.6,.0,uDark),mix(.95,.32,uDark),r);         // strain tunnel closes in
+      col*=mix(1.,.03,uDark*uDark);                                       // and everything dims
+      col=mix(col,vec3(col.r*1.5+.06,col.g*.35,col.b*.35),uRed);
+      col+=(rnd(vUv*vec2(1013.,739.)+fract(uTime*7.))-.5)*.055;           // film grain
+      gl_FragColor=vec4(col,1.);
+    }`});
+composer.addPass(lens);
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);composer.setSize(innerWidth,innerHeight);bloom.setSize(innerWidth,innerHeight)});
+
+// ---- procedural textures: colour, bump (surface relief) and roughness (wet vs dry) ----
+function canvas(n=512){const cv=document.createElement('canvas');cv.width=cv.height=n;return[cv,cv.getContext('2d')]}
+function tex(cv,srgb,rep){const t=new THREE.CanvasTexture(cv);t.wrapS=t.wrapT=THREE.RepeatWrapping;if(srgb)t.colorSpace=THREE.SRGBColorSpace;if(rep)t.repeat.set(...rep);t.anisotropy=8;return t}
+function speckle(g,n,a,size=2){for(let i=0;i<n;i++){const v=Math.random()*255|0;g.fillStyle=`rgba(${v},${v},${v},${a})`;g.fillRect(Math.random()*512,Math.random()*512,size,size)}}
+function crack(gs,x,y,len){for(const g of gs){g.beginPath();g.moveTo(x,y);let a=Math.random()*6.3,px=x,py=y;for(let i=0;i<len;i++){a+=(Math.random()-.5)*.9;px+=Math.cos(a)*6;py+=Math.sin(a)*6;g.lineTo(px,py)}g.stroke()}}
+function wallTextures(){ // stained concrete panels, rotting at the bottom
+  const[c,g]=canvas(),[b,h]=canvas();
+  g.fillStyle='#5c574d';g.fillRect(0,0,512,512);h.fillStyle='#808080';h.fillRect(0,0,512,512);
+  speckle(g,9000,.12);speckle(h,9000,.25);
+  for(let i=0;i<40;i++){g.fillStyle=`rgba(${30+Math.random()*30|0},${20+Math.random()*20|0},10,.08)`;g.beginPath();g.arc(Math.random()*512,Math.random()*512,20+Math.random()*80,0,7);g.fill()}
+  // panel seams
+  g.strokeStyle='rgba(15,12,10,.85)';h.strokeStyle='#202020';g.lineWidth=h.lineWidth=4;
+  for(const y of[170,340]){for(const k of[g,h]){k.beginPath();k.moveTo(0,y);k.lineTo(512,y);k.stroke()}}
+  for(const[x,y0,y1]of[[256,0,170],[128,170,340],[384,170,340],[256,340,512]]){for(const k of[g,h]){k.beginPath();k.moveTo(x,y0);k.lineTo(x,y1);k.stroke()}}
+  // water streaks running down from seams
+  for(let i=0;i<26;i++){const x=Math.random()*512,y=[0,170,340][Math.random()*3|0],l=60+Math.random()*220;
+    const gr=g.createLinearGradient(0,y,0,y+l);gr.addColorStop(0,'rgba(35,25,15,.55)');gr.addColorStop(1,'rgba(35,25,15,0)');g.fillStyle=gr;g.fillRect(x,y,2+Math.random()*5,l)}
+  // grime and rot along the floor
+  const gb=g.createLinearGradient(0,380,0,512);gb.addColorStop(0,'rgba(10,8,5,0)');gb.addColorStop(1,'rgba(12,9,6,.85)');g.fillStyle=gb;g.fillRect(0,380,512,132);
+  g.strokeStyle='rgba(10,8,6,.8)';h.strokeStyle='#303030';g.lineWidth=h.lineWidth=1.5;
+  for(let i=0;i<7;i++)crack([g,h],Math.random()*512,Math.random()*512,20+Math.random()*30);
+  return{map:tex(c,true),bump:tex(b,false)};
 }
-const wallMat=new THREE.MeshStandardMaterial({map:grimeTex('#6b6558','rgba(40,20,10,.35)'),roughness:.95});
-const floorTex=grimeTex('#3a3530','rgba(60,10,10,.3)');floorTex.repeat.set(C,R);
-const floorMat=new THREE.MeshStandardMaterial({map:floorTex,roughness:1});
+function floorTextures(){ // cracked tiles, dirty grout, puddles that catch the flashlight
+  const[c,g]=canvas(),[b,h]=canvas(),[r,q]=canvas();
+  q.fillStyle='rgb(0,200,0)';q.fillRect(0,0,512,512);
+  for(let ty=0;ty<4;ty++)for(let tx=0;tx<4;tx++){
+    const v=48+Math.random()*16|0;g.fillStyle=`rgb(${v+4},${v},${v-6})`;g.fillRect(tx*128,ty*128,128,128);
+    h.fillStyle='#a0a0a0';h.fillRect(tx*128+3,ty*128+3,122,122);
+    q.fillStyle=`rgb(0,${120+Math.random()*60|0},0)`;q.fillRect(tx*128,ty*128,128,128)}
+  speckle(g,12000,.1);speckle(h,6000,.2);
+  g.strokeStyle='rgba(12,10,8,.9)';h.strokeStyle='#000';g.lineWidth=h.lineWidth=5;
+  for(let i=0;i<=4;i++)for(const k of[g,h]){k.beginPath();k.moveTo(i*128,0);k.lineTo(i*128,512);k.moveTo(0,i*128);k.lineTo(512,i*128);k.stroke()}
+  g.lineWidth=h.lineWidth=1.5;g.strokeStyle='rgba(8,6,5,.8)';h.strokeStyle='#404040';
+  for(let i=0;i<6;i++)crack([g,h],Math.random()*512,Math.random()*512,15+Math.random()*20);
+  for(let i=0;i<3;i++){const x=Math.random()*512,y=Math.random()*512,rr=30+Math.random()*60; // puddles: dark and glossy
+    const gr=q.createRadialGradient(x,y,0,x,y,rr);gr.addColorStop(0,'rgb(0,25,0)');gr.addColorStop(1,'rgba(0,200,0,0)');q.fillStyle=gr;q.fillRect(x-rr,y-rr,rr*2,rr*2);
+    const gc=g.createRadialGradient(x,y,0,x,y,rr);gc.addColorStop(0,'rgba(5,5,8,.45)');gc.addColorStop(1,'rgba(5,5,8,0)');g.fillStyle=gc;g.fillRect(x-rr,y-rr,rr*2,rr*2)}
+  return{map:tex(c,true,[C,R]),bump:tex(b,false,[C,R]),rough:tex(r,false,[C,R])};
+}
+function ceilTextures(){ // stained ceiling tiles
+  const[c,g]=canvas(256);
+  g.fillStyle='#2a2824';g.fillRect(0,0,256,256);
+  for(let i=0;i<3000;i++){const v=Math.random()*60|0;g.fillStyle=`rgba(${v},${v},${v},.15)`;g.fillRect(Math.random()*256,Math.random()*256,2,2)}
+  for(let i=0;i<5;i++){g.fillStyle='rgba(60,40,15,.25)';g.beginPath();g.arc(Math.random()*256,Math.random()*256,15+Math.random()*40,0,7);g.fill()}
+  g.strokeStyle='rgba(5,5,5,.9)';g.lineWidth=3;for(let i=0;i<=2;i++){g.beginPath();g.moveTo(i*128,0);g.lineTo(i*128,256);g.moveTo(0,i*128);g.lineTo(256,i*128);g.stroke()}
+  return{map:tex(c,true,[C,R])};
+}
+const WT=wallTextures(),FT=floorTextures(),CT=ceilTextures();
+const wallMat=new THREE.MeshStandardMaterial({map:WT.map,bumpMap:WT.bump,bumpScale:2.5,roughness:.92});
+const floorMat=new THREE.MeshStandardMaterial({map:FT.map,bumpMap:FT.bump,bumpScale:2,roughnessMap:FT.rough,roughness:1,metalness:.05});
 
 // walls (instanced)
 const wallCount=MAP.join('').split('#').length-1;
@@ -99,15 +171,71 @@ for(let r=0;r<R;r++)for(let c=0;c<C;c++){
   if(ch==='#'){m4.makeTranslation(c*CELL,H/2,r*CELL);walls.setMatrixAt(wi++,m4)}
   if(ch==='P')start=[c,r];if(ch==='M')monStart=[c,r];if(ch==='E')exitCell=[c,r];if(ch==='K')keyCells.push([c,r]);
 }
-scene.add(walls);
-const floor=new THREE.Mesh(new THREE.PlaneGeometry(C*CELL,R*CELL),floorMat);floor.rotation.x=-Math.PI/2;floor.position.set((C-1)*CELL/2,0,(R-1)*CELL/2);scene.add(floor);
-const ceil=new THREE.Mesh(new THREE.PlaneGeometry(C*CELL,R*CELL),new THREE.MeshStandardMaterial({color:0x151412,roughness:1}));ceil.rotation.x=Math.PI/2;ceil.position.set(floor.position.x,H,floor.position.z);scene.add(ceil);
+walls.castShadow=walls.receiveShadow=true;scene.add(walls);
+const floor=new THREE.Mesh(new THREE.PlaneGeometry(C*CELL,R*CELL),floorMat);floor.rotation.x=-Math.PI/2;floor.position.set((C-1)*CELL/2,0,(R-1)*CELL/2);floor.receiveShadow=true;scene.add(floor);
+const ceil=new THREE.Mesh(new THREE.PlaneGeometry(C*CELL,R*CELL),new THREE.MeshStandardMaterial({map:CT.map,roughness:1}));ceil.rotation.x=Math.PI/2;ceil.position.set(floor.position.x,H,floor.position.z);ceil.receiveShadow=true;scene.add(ceil);
 
-scene.add(new THREE.HemisphereLight(0x223040,0x100806,0.12));
+scene.add(new THREE.HemisphereLight(0x2a3a50,0x140a08,0.35));
 
-// flashlight
-const flash=new THREE.SpotLight(0xfff1d6,16,28,0.38,0.55,1);
+// flashlight (casts soft shadows: the creature's shadow can reach you before it does)
+const flash=new THREE.SpotLight(0xfff1d6,55,30,0.4,0.5,1);
+flash.castShadow=true;flash.shadow.mapSize.set(1024,1024);flash.shadow.bias=-.0006;flash.shadow.normalBias=.02;flash.shadow.camera.near=.2;flash.shadow.camera.far=28;
 scene.add(flash);scene.add(flash.target);
+
+// ---- set dressing ----
+const freeCells=[];for(let r=0;r<R;r++)for(let c=0;c<C;c++)if(MAP[r][c]==='.')freeCells.push([c,r]);
+const pick=(n,avoid=[])=>{const out=[],pool=freeCells.filter(p=>avoid.every(a=>Math.abs(a[0]-p[0])+Math.abs(a[1]-p[1])>1));
+  while(out.length<n&&pool.length)out.push(pool.splice(Math.random()*pool.length|0,1)[0]);return out};
+// hanging bulbs: dim, warm, flickering; a few are nearly dead
+const lamps=pick(5,[start]).map(([c,r],i)=>{
+  const g=new THREE.Group();g.position.set(c*CELL,H,r*CELL);
+  const cord=new THREE.Mesh(new THREE.CylinderGeometry(.008,.008,.7,4),new THREE.MeshBasicMaterial({color:0x111111}));cord.position.y=-.35;g.add(cord);
+  const bulbMat=new THREE.MeshStandardMaterial({color:0x332211,emissive:0xffa050,emissiveIntensity:2});
+  const bulb=new THREE.Mesh(new THREE.SphereGeometry(.06,10,10),bulbMat);bulb.position.y=-.74;g.add(bulb);
+  const shade=new THREE.Mesh(new THREE.ConeGeometry(.18,.12,12,1,true),new THREE.MeshStandardMaterial({color:0x1a1a14,side:THREE.DoubleSide,roughness:.6,metalness:.4}));shade.position.y=-.68;g.add(shade);
+  const light=new THREE.PointLight(0xff9a48,10,9,2);light.position.y=-.8;g.add(light);
+  scene.add(g);
+  return{g,bulbMat,light,base:i===0?4:10,dying:i===0,phase:Math.random()*10};
+});
+// blood on the floor: a few splats and drag marks
+function bloodTex(){const[c,g]=canvas(256);
+  for(let i=0;i<14;i++){g.fillStyle=`rgba(${60+Math.random()*40|0},4,3,${.35+Math.random()*.4})`;g.beginPath();g.ellipse(128+(Math.random()-.5)*120,128+(Math.random()-.5)*120,4+Math.random()*30,3+Math.random()*18,Math.random()*3,0,7);g.fill()}
+  const sm=g.createLinearGradient(0,128,256,128);sm.addColorStop(0,'rgba(70,5,4,0)');sm.addColorStop(.4,'rgba(70,5,4,.5)');sm.addColorStop(1,'rgba(70,5,4,0)');g.fillStyle=sm;g.fillRect(0,110,256,30);
+  return tex(c,true)}
+const bloodMat=new THREE.MeshStandardMaterial({map:bloodTex(),transparent:true,roughness:.25,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2});
+for(const[c,r]of pick(6,[start])){const d=new THREE.Mesh(new THREE.PlaneGeometry(2.2,2.2),bloodMat);d.rotation.set(-Math.PI/2,0,Math.random()*6.3);d.position.set(c*CELL+(Math.random()-.5),.01,r*CELL+(Math.random()-.5));d.receiveShadow=true;scene.add(d)}
+// pipes running along the ceiling of some corridors
+const pipeMat=new THREE.MeshStandardMaterial({color:0x3a3530,roughness:.5,metalness:.7});
+for(const[c,r]of pick(7)){const horiz=!isWall(c-1,r)||!isWall(c+1,r);const p=new THREE.Mesh(new THREE.CylinderGeometry(.07,.07,CELL,8),pipeMat);
+  p.rotation[horiz?'z':'x']=Math.PI/2;p.position.set(c*CELL+(horiz?0:1.4),H-.18,r*CELL+(horiz?1.4:0));p.castShadow=true;scene.add(p)}
+// dust drifting in the air: only visible where the flashlight beam catches it
+const DUST=700,dustGeo=new THREE.BufferGeometry(),dustPos=new Float32Array(DUST*3),dustCol=new Float32Array(DUST*3);
+for(let i=0;i<DUST;i++){dustPos[i*3]=(Math.random()-.5)*16;dustPos[i*3+1]=Math.random()*H;dustPos[i*3+2]=(Math.random()-.5)*16}
+dustGeo.setAttribute('position',new THREE.BufferAttribute(dustPos,3));dustGeo.setAttribute('color',new THREE.BufferAttribute(dustCol,3));
+const dust=new THREE.Points(dustGeo,new THREE.PointsMaterial({size:.014,vertexColors:true,transparent:true,blending:THREE.AdditiveBlending,depthWrite:false}));
+dust.frustumCulled=false;scene.add(dust);
+const _v=new THREE.Vector3(),_d=new THREE.Vector3();
+function updateDust(t,dt){
+  _d.copy(flash.target.position).sub(flash.position).normalize();
+  for(let i=0;i<DUST;i++){
+    let x=dustPos[i*3],y=dustPos[i*3+1],z=dustPos[i*3+2];
+    x+=Math.sin(t*.3+i)*dt*.05;y+=Math.cos(t*.2+i*1.7)*dt*.03-dt*.01;z+=Math.cos(t*.25+i*.7)*dt*.05;
+    // wrap the dust box around the player
+    if(x-player.x>8)x-=16;if(player.x-x>8)x+=16;if(z-player.z>8)z-=16;if(player.z-z>8)z+=16;if(y<0)y+=H;
+    dustPos[i*3]=x;dustPos[i*3+1]=y;dustPos[i*3+2]=z;
+    _v.set(x-flash.position.x,y-flash.position.y,z-flash.position.z);const dl=_v.length();
+    const cosA=_v.dot(_d)/(dl||1),b=cosA>.93&&dl<12?(cosA-.93)/.07*(1-dl/12)*.45*(flash.intensity/55):0;
+    dustCol[i*3]=b;dustCol[i*3+1]=b*.95;dustCol[i*3+2]=b*.85;
+  }
+  dustGeo.attributes.position.needsUpdate=dustGeo.attributes.color.needsUpdate=true;
+}
+function updateLamps(t){
+  for(const l of lamps){
+    const f=l.dying?(Math.random()<.08?1:.05):(Math.sin(t*13+l.phase)*Math.sin(t*7.3+l.phase*2)>.92?.15:1)*(0.9+Math.random()*.1);
+    l.light.intensity=l.base*f;l.bulbMat.emissiveIntensity=2*f;
+    l.g.rotation.z=Math.sin(t*.7+l.phase)*.04;l.g.rotation.x=Math.cos(t*.5+l.phase)*.03; // slow sway
+  }
+}
 
 // collectible lights
 const keys=keyCells.map(([c,r])=>{
@@ -147,33 +275,63 @@ function placeDecoys(){
 placeDecoys();
 
 // ---------- MONSTER ----------
-const skin=new THREE.MeshStandardMaterial({color:0xcfc8b8,roughness:.8});
+const skin=new THREE.MeshStandardMaterial({color:0x6f6a60,roughness:.55});
 const dark=new THREE.MeshStandardMaterial({color:0x0a0a0a,roughness:1});
 const mouthMat=new THREE.MeshBasicMaterial({color:0x000000});
 const eyeMat=new THREE.MeshBasicMaterial({color:0xff1100});
 // tint (optional): {col, light} colours of the orb a creature hatched from; it takes on that colour
+// Built as joints so it can walk upright or flip up and crawl along the ceiling.
+// m (position/facing) > pose (upright or ceiling) > limbs and head group (hg, pivots at the neck)
 function makeMonster(tint){
-  const m=new THREE.Group();
+  const m=new THREE.Group(),pose=new THREE.Group(),hg=new THREE.Group();m.add(pose);
   const sk=tint?new THREE.MeshStandardMaterial({color:tint.col,emissive:tint.col.clone().multiplyScalar(.3),roughness:.8}):skin;
   const dk=tint?new THREE.MeshStandardMaterial({color:tint.light.clone().multiplyScalar(.12),emissive:tint.light.clone().multiplyScalar(.05),roughness:1}):dark;
   const em=tint?new THREE.MeshBasicMaterial({color:tint.col}):eyeMat;
-  const body=new THREE.Mesh(new THREE.CylinderGeometry(.22,.38,2.2,8),dk);body.position.y=1.3;m.add(body);
-  const head=new THREE.Mesh(new THREE.SphereGeometry(.3,16,16),sk);head.scale.set(.85,1.25,.9);head.position.y=2.65;m.add(head);
-  const mouth=new THREE.Mesh(new THREE.BoxGeometry(.22,.1,.05),mouthMat);mouth.position.set(0,2.5,.27);m.add(mouth);
-  for(const s of[-1,1]){
-    const e=new THREE.Mesh(new THREE.SphereGeometry(.05,8,8),em);e.position.set(s*.1,2.72,.25);m.add(e);
-    const arm=new THREE.Mesh(new THREE.CylinderGeometry(.05,.03,1.9,6),sk);arm.position.set(s*.42,1.5,.1);arm.rotation.z=s*.12;arm.rotation.x=-.25;m.add(arm);
-  }
-  const mLight=new THREE.PointLight(tint?tint.light:0xff0000,tint?1.2:.6,tint?4:3,2);mLight.position.set(0,2.7,.5);m.add(mLight);
-  m.userData={head,mouth,watchedT:0,active:true,speedMul:1,life:Infinity,sinkT:0};
+  const add=(geo,mat,x,y,z,parent=pose)=>{const o=new THREE.Mesh(geo,mat);o.position.set(x,y,z);o.castShadow=true;parent.add(o);return o};
+  add(new THREE.CylinderGeometry(.21,.12,1.15,8),dk,0,1.85,0);                  // torso
+  const ribs=add(new THREE.CylinderGeometry(.215,.2,.5,8,1,true),sk,0,2.1,0);ribs.material=sk; // pale ribcage showing through
+  add(new THREE.SphereGeometry(.15,8,8),dk,0,1.27,0);                          // pelvis
+  const limb=(x,y,len,r0,r1,mat)=>{const piv=new THREE.Group();piv.position.set(x,y,0);pose.add(piv);
+    const upper=new THREE.Mesh(new THREE.CylinderGeometry(r0,r0*.8,len*.5,6),mat);upper.position.y=-len*.25;upper.castShadow=true;piv.add(upper);
+    const knee=new THREE.Group();knee.position.y=-len*.5;piv.add(knee);
+    const lower=new THREE.Mesh(new THREE.CylinderGeometry(r0*.75,r1,len*.5,6),mat);lower.position.y=-len*.25;lower.castShadow=true;knee.add(lower);
+    piv.userData.knee=knee;piv.userData.len=len;return piv};
+  const legL=limb(-.12,1.27,1.27,.06,.03,dk),legR=limb(.12,1.27,1.27,.06,.03,dk);
+  const armL=limb(-.27,2.35,1.7,.045,.022,sk),armR=limb(.27,2.35,1.7,.045,.022,sk);
+  for(const arm of[armL,armR])for(let f=0;f<4;f++){ // long fingers
+    const fg=new THREE.Mesh(new THREE.CylinderGeometry(.012,.004,.34,4),sk);fg.position.set((f-1.5)*.03,-.85-.16,0);fg.rotation.z=(f-1.5)*.18;arm.userData.knee.add(fg)}
+  hg.position.set(0,2.43,0);pose.add(hg);
+  add(new THREE.CylinderGeometry(.045,.07,.26,6),sk,0,.08,0,hg);              // neck
+  const head=add(new THREE.SphereGeometry(.3,16,16),sk,0,.34,0,hg);head.scale.set(.85,1.25,.9);
+  const mouth=add(new THREE.BoxGeometry(.22,.1,.05),mouthMat,0,.19,.27,hg);
+  for(const s of[-1,1]){const e=new THREE.Mesh(new THREE.SphereGeometry(.05,8,8),em);e.position.set(s*.1,.41,.25);hg.add(e)}
+  const mLight=new THREE.PointLight(tint?tint.light:0xff0000,tint?1.2:.6,tint?4:3,2);mLight.position.set(0,.36,.5);hg.add(mLight);
+  m.userData={head,mouth,pose,hg,limbs:{legL,legR,armL,armR},watchedT:0,active:true,speedMul:1,life:Infinity,sinkT:0,
+    ceil:0,ceilTarget:0,switchT:3+Math.random()*5,walkT:0,skitT:0,breathT:2+Math.random()*3};
   scene.add(m);return m;
+}
+// Blend between walking upright (ceil=0) and crawling on the ceiling (ceil=1), and animate the limbs.
+function poseMonster(m){
+  const u=m.userData,k=u.ceil,s=Math.sin(u.walkT),c2=Math.sin(u.walkT+Math.PI);
+  u.pose.rotation.x=k*Math.PI/2;              // tip the body up so its back is pressed to the ceiling
+  u.pose.position.set(0,k*(H-.3),-k*1.35);
+  u.hg.rotation.x=-k*Math.PI/2*.9;            // the head cranes forward to keep staring at you
+  u.hg.rotation.y=k*Math.sin(u.walkT*.5)*.3;
+  const L=u.limbs,mix=(a,b)=>a+(b-a)*k;
+  // upright: legs stride, arms hang and sway. ceiling: arms reach ahead and grip, legs splay behind.
+  L.legL.rotation.x=mix(s*.45,.9+s*.45);L.legR.rotation.x=mix(c2*.45,.9+c2*.45);
+  L.legL.rotation.z=mix(0,-.5);L.legR.rotation.z=mix(0,.5);
+  L.armL.rotation.x=mix(-.15+c2*.3,2.2+s*.5);L.armR.rotation.x=mix(-.15+s*.3,2.2+c2*.5);
+  L.armL.rotation.z=mix(-.12,-.7);L.armR.rotation.z=mix(.12,.7);
+  for(const l of[L.legL,L.legR])l.userData.knee.rotation.x=mix(Math.max(0,-Math.sin(u.walkT+(l===L.legL?0:Math.PI)))*.6,-1.3);
+  for(const a of[L.armL,L.armR])a.userData.knee.rotation.x=mix(-.25,.9);
 }
 const monster=makeMonster();
 let monsters=[monster],killer=monster;
 
 // ---------- STATE ----------
 const player={x:0,z:0,yaw:Math.PI,pitch:0};
-let collected=0,state='menu',strain=0,forcedBlink=0,useCam=false,t0=0;
+let collected=0,state='menu',strain=0,strainWarned=false,useCam=false,t0=0;
 const keysDown={};
 addEventListener('keydown',e=>{keysDown[e.code]=true;if(e.code==='Space')e.preventDefault()});
 addEventListener('keyup',e=>keysDown[e.code]=false);
@@ -183,9 +341,10 @@ addEventListener('mousemove',e=>{if(document.pointerLockElement===renderer.domEl
 function reset(){
   player.x=start[0]*CELL;player.z=start[1]*CELL;player.yaw=Math.PI;player.pitch=0;
   monsters.slice(1).forEach(m=>scene.remove(m));monsters=[monster];killer=monster;
-  monster.position.set(monStart[0]*CELL,0,monStart[1]*CELL);monster.userData.watchedT=0;
+  monster.position.set(monStart[0]*CELL,0,monStart[1]*CELL);Object.assign(monster.userData,{watchedT:0,ceil:0,ceilTarget:0,switchT:4});
+  monster.userData.head.scale.set(.85,1.25,.9);monster.userData.mouth.scale.y=1;poseMonster(monster);
   placeDecoys();
-  collected=0;keys.forEach(k=>k.visible=!TEST_ALL_DECOYS);strain=0;doorLight.intensity=0;
+  collected=0;keys.forEach(k=>k.visible=!TEST_ALL_DECOYS);strain=0;darkV=0;strainWarned=false;doorLight.intensity=0;
   document.getElementById('keys').textContent='Lights: 0 / 4';
 }
 
@@ -446,25 +605,82 @@ function updateEyes(){
 }
 
 // ---------- AUDIO ----------
-let ac,heartGain,nextBeat=0;
+// Everything is synthesised. Sounds can be placed in 3D (HRTF panning), and most go through a
+// generated concrete-corridor reverb.
+let ac,master,reverb,noiseBuf,tinnGain,nextBeat=0,nextAmb=0,stepT=0;
 function startAudio(){
   ac=new (window.AudioContext||window.webkitAudioContext)();
-  const g=ac.createGain();g.gain.value=.06;const f=ac.createBiquadFilter();f.type='lowpass';f.frequency.value=180;f.connect(g);g.connect(ac.destination);
+  master=ac.createGain();master.gain.value=.9;master.connect(ac.destination);
+  reverb=ac.createConvolver();const len=ac.sampleRate*2.8|0,ir=ac.createBuffer(2,len,ac.sampleRate);
+  for(let ch=0;ch<2;ch++){const d=ir.getChannelData(ch);for(let i=0;i<len;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/len,3.2)*(i<200?i/200:1)}
+  reverb.buffer=ir;const rg=ac.createGain();rg.gain.value=.4;reverb.connect(rg);rg.connect(master);
+  noiseBuf=ac.createBuffer(1,ac.sampleRate*2,ac.sampleRate);const nd=noiseBuf.getChannelData(0);for(let i=0;i<nd.length;i++)nd[i]=Math.random()*2-1;
+  // low drone
+  const g=ac.createGain();g.gain.value=.06;const f=ac.createBiquadFilter();f.type='lowpass';f.frequency.value=180;f.connect(g);g.connect(master);
   for(const fr of[48,48.7,72.3]){const o=ac.createOscillator();o.type='sawtooth';o.frequency.value=fr;o.connect(f);o.start()}
-  heartGain=ac.createGain();heartGain.connect(ac.destination);
+  // air: a faint filtered hiss that never stops
+  const air=ac.createBufferSource();air.buffer=noiseBuf;air.loop=true;const af=ac.createBiquadFilter();af.type='bandpass';af.frequency.value=500;af.Q.value=.5;
+  const ag=ac.createGain();ag.gain.value=.012;air.connect(af);af.connect(ag);ag.connect(master);air.start();
+  // eye strain: a thin ringing that rises as your vision darkens
+  const t1=ac.createOscillator(),t2=ac.createOscillator();t1.frequency.value=6100;t2.frequency.value=6107;tinnGain=ac.createGain();tinnGain.gain.value=0;
+  t1.connect(tinnGain);t2.connect(tinnGain);tinnGain.connect(master);t1.start();t2.start();
+  // each hanging bulb buzzes
+  for(const l of lamps){const o=ac.createOscillator();o.type='sawtooth';o.frequency.value=100+Math.random()*4;const lf=ac.createBiquadFilter();lf.type='lowpass';lf.frequency.value=500;
+    const lg=ac.createGain();lg.gain.value=.025;l.hum=lg;o.connect(lf);lf.connect(lg);route(lg,.2,l.g.position.clone().setY(H-.8));o.start()}
 }
-function thump(vol){
-  const o=ac.createOscillator(),g=ac.createGain();o.frequency.setValueAtTime(70,ac.currentTime);o.frequency.exponentialRampToValueAtTime(30,ac.currentTime+.15);
-  g.gain.setValueAtTime(vol,ac.currentTime);g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+.2);o.connect(g);g.connect(ac.destination);o.start();o.stop(ac.currentTime+.25);
+function route(node,wet=.4,pos=null){ // to the speakers, optionally placed in 3D, with some reverb
+  let n=node;
+  if(pos){const p=ac.createPanner();p.panningModel='HRTF';p.distanceModel='inverse';p.refDistance=1.5;p.rolloffFactor=1.4;p.maxDistance=60;
+    p.positionX.value=pos.x;p.positionY.value=pos.y;p.positionZ.value=pos.z;node.connect(p);n=p}
+  n.connect(master);if(wet){const w=ac.createGain();w.gain.value=wet;n.connect(w);w.connect(reverb)}
+}
+function noise(dur,{type='bandpass',freq=1000,to=null,q=1,vol=.3,attack=.005,pos=null,wet=.4,delay=0}={}){
+  const t=ac.currentTime+delay,s=ac.createBufferSource();s.buffer=noiseBuf;
+  const f=ac.createBiquadFilter();f.type=type;f.frequency.setValueAtTime(freq,t);if(to)f.frequency.exponentialRampToValueAtTime(to,t+dur);f.Q.value=q;
+  const g=ac.createGain();g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(vol,t+attack);g.gain.exponentialRampToValueAtTime(.0005,t+dur);
+  s.connect(f);f.connect(g);route(g,wet,pos);s.start(t,Math.random()*1.5);s.stop(t+dur+.05);
+}
+function tone(freq,dur,{type='sine',to=null,vol=.2,attack=.005,pos=null,wet=.4,delay=0}={}){
+  const t=ac.currentTime+delay,o=ac.createOscillator(),g=ac.createGain();o.type=type;o.frequency.setValueAtTime(freq,t);if(to)o.frequency.exponentialRampToValueAtTime(to,t+dur);
+  g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(vol,t+attack);g.gain.exponentialRampToValueAtTime(.0005,t+dur);
+  o.connect(g);route(g,wet,pos);o.start(t);o.stop(t+dur+.05);
+}
+function thump(vol,delay=0){tone(70,.22,{to:30,vol,wet:0,delay})}
+function heartbeat(vol){thump(vol);thump(vol*.6,.17)} // lub-dub
+const sfx={
+  step(run){noise(.14,{type:'lowpass',freq:run?1100:700,vol:run?.3:.18,wet:.3});tone(85,.09,{to:50,vol:.08,wet:.1})},
+  skitter(pos,vol){for(let i=0;i<3;i++)noise(.025,{type:'highpass',freq:2500+Math.random()*2500,vol:vol*(.6+Math.random()*.4),pos,wet:.25,delay:i*(.03+Math.random()*.05)})},
+  scrape(pos){noise(.9,{freq:500,to:1400,q:7,vol:.35,attack:.25,pos,wet:.5});noise(.5,{type:'highpass',freq:3000,vol:.15,pos,delay:.35})}, // climbing onto/off the ceiling
+  breath(pos){noise(1.5,{freq:320,to:240,q:3,vol:.5,attack:.7,pos,wet:.35});tone(58,1.3,{type:'sawtooth',vol:.05,attack:.6,pos,wet:.2})},
+  clang(pos){[1,2.76,5.4,8.9].forEach((p,i)=>tone(140*p,3-i*.5,{vol:.07/(i+1),pos,wet:.95}))},
+  creak(pos){tone(120+Math.random()*60,1.4,{type:'sawtooth',to:70,vol:.035,attack:.3,pos,wet:.8})},
+  drip(pos){tone(1500+Math.random()*700,.12,{to:500,vol:.09,pos,wet:.85})},
+  knock(pos){for(let i=0;i<3;i++)tone(95,.16,{to:55,vol:.3,pos,wet:.9,delay:i*.28})},
+  whisper(pos){for(let i=0;i<6;i++)noise(.18+Math.random()*.2,{freq:2200+Math.random()*1500,q:3,vol:.07,attack:.06,pos,wet:.7,delay:i*.22+Math.random()*.1})},
+  flicker(){tone(120,.12,{type:'square',vol:.02,wet:.05});noise(.08,{type:'highpass',freq:4000,vol:.05,wet:0})},
+  unlock(){tone(42,3,{type:'sawtooth',to:30,vol:.22,attack:.1,wet:.9});this.clang(null)},
+  hatch(pos){noise(2.8,{freq:200,to:1200,q:4,vol:.3,attack:1.5,pos,wet:.6});tone(90,3,{type:'sawtooth',to:45,vol:.08,attack:1,pos,wet:.5})},
+  blinkClose(){noise(.09,{type:'lowpass',freq:500,vol:.04,wet:0})}
+};
+function updateListener(){
+  const L=ac.listener,f=new THREE.Vector3(0,0,-1).applyQuaternion(camera.quaternion),up=new THREE.Vector3(0,1,0).applyQuaternion(camera.quaternion);
+  if(L.positionX){L.positionX.value=camera.position.x;L.positionY.value=camera.position.y;L.positionZ.value=camera.position.z;
+    L.forwardX.value=f.x;L.forwardY.value=f.y;L.forwardZ.value=f.z;L.upX.value=up.x;L.upY.value=up.y;L.upZ.value=up.z}
+  else{L.setPosition(camera.position.x,camera.position.y,camera.position.z);L.setOrientation(f.x,f.y,f.z,up.x,up.y,up.z)}
+}
+function ambientEvent(){ // something happens somewhere in the dark
+  const a=Math.random()*6.3,r=5+Math.random()*10,pos=new THREE.Vector3(player.x+Math.cos(a)*r,.5+Math.random()*2.8,player.z+Math.sin(a)*r);
+  const pickS=['clang','creak','creak','drip','drip','knock','whisper'][Math.random()*7|0];sfx[pickS](pos);
 }
 function scream(){
   const len=ac.sampleRate*1.5,b=ac.createBuffer(1,len,ac.sampleRate),d=b.getChannelData(0);
   for(let i=0;i<len;i++)d[i]=(Math.random()*2-1)*(1-i/len);
-  const n=ac.createBufferSource();n.buffer=b;const g=ac.createGain();g.gain.value=.6;n.connect(g);g.connect(ac.destination);n.start();
+  const n=ac.createBufferSource();n.buffer=b;const g=ac.createGain();g.gain.value=.6;n.connect(g);route(g,.3);n.start();
   const o=ac.createOscillator();o.type='sawtooth';o.frequency.setValueAtTime(900,ac.currentTime);o.frequency.exponentialRampToValueAtTime(120,ac.currentTime+1.4);
-  const og=ac.createGain();og.gain.setValueAtTime(.35,ac.currentTime);og.gain.linearRampToValueAtTime(0,ac.currentTime+1.5);o.connect(og);og.connect(ac.destination);o.start();o.stop(ac.currentTime+1.5);
+  const og=ac.createGain();og.gain.setValueAtTime(.35,ac.currentTime);og.gain.linearRampToValueAtTime(0,ac.currentTime+1.5);o.connect(og);route(og,.3);o.start();o.stop(ac.currentTime+1.5);
+  tone(60,1.4,{type:'square',to:35,vol:.2,wet:.2}); // body-hit
 }
-function chime(){const o=ac.createOscillator(),g=ac.createGain();o.type='sine';o.frequency.value=880;g.gain.setValueAtTime(.15,ac.currentTime);g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+1.2);o.connect(g);g.connect(ac.destination);o.start();o.stop(ac.currentTime+1.3)}
+function chime(){tone(880,1.4,{vol:.13,wet:.7});tone(1320,1.1,{vol:.05,wet:.7,delay:.05})}
 
 // ---------- HELPERS ----------
 function moveTo(x,z){
@@ -481,7 +697,7 @@ function nextStep(from,to){ // BFS on grid
 }
 const ray=new THREE.Raycaster(),tmp=new THREE.Vector3(),aim=new THREE.Vector2();
 function monsterSeen(m){
-  const headPos=tmp.set(m.position.x,1.9,m.position.z);
+  const headPos=tmp.set(m.position.x,1.9+m.userData.ceil*(H-.45-1.9),m.position.z); // up at the ceiling when it's crawling there
   const dist=headPos.distanceTo(camera.position);if(dist>24)return false;
   const p=headPos.clone().project(camera);
   if(p.z>1||Math.abs(p.x)>1.05||Math.abs(p.y)>1.05)return false;
@@ -523,7 +739,7 @@ document.getElementById('btnNo').onclick=()=>begin(false);
 
 // ---------- LOOP ----------
 const clock=new THREE.Clock();const lid=document.getElementById('lid'),red=document.getElementById('red'),gazeEl=document.getElementById('gaze'),strainBar=document.querySelector('#strain div'),eyesEl=document.getElementById('eyes');
-let lidV=0,shake=0,jumpT=0;
+let lidV=0,shake=0,jumpT=0,darkV=0,wasClosed=false;
 function loop(){
   requestAnimationFrame(loop);
   const dt=Math.min(clock.getDelta(),.05),now=performance.now()/1000;
@@ -533,15 +749,19 @@ function loop(){
     const sp=(keysDown.ShiftLeft?4.2:2.6)*dt;let fx=0,fz=0;
     if(keysDown.KeyW)fz-=1;if(keysDown.KeyS)fz+=1;if(keysDown.KeyA)fx-=1;if(keysDown.KeyD)fx+=1;
     if(fx||fz){const l=Math.hypot(fx,fz);fx/=l;fz/=l;const s=Math.sin(player.yaw),c=Math.cos(player.yaw);moveTo(player.x+(fx*c+fz*s)*sp,player.z+(-fx*s+fz*c)*sp)}
-    const bob=(fx||fz)?Math.sin(now*9)*.04:0;
-    // eyes
-    let closed=useCam?(eye.closed||!eye.face):!!keysDown.Space;
-    if(forcedBlink>0){forcedBlink-=dt;closed=true}
-    strain=closed?Math.max(0,strain-dt*1.5):strain+dt/9;
-    if(strain>=1){forcedBlink=.7;strain=.6;say('Your eyes burn… you blink.',2)}
+    const moving=!!(fx||fz),run=moving&&keysDown.ShiftLeft;
+    const bob=moving?Math.sin(now*(run?12:9))*.04:0;
+    if(moving){stepT-=dt;if(stepT<=0){sfx.step(run);stepT=run?.34:.5}}else stepT=0;
+    // eyes: no forced blink. The longer they stay open, the darker the world gets, until YOU blink.
+    const closed=useCam?(eye.closed||!eye.face):!!keysDown.Space;
+    if(closed&&!wasClosed)sfx.blinkClose();wasClosed=closed;
+    strain=closed?Math.max(0,strain-dt*5):Math.min(4,strain+dt/8);
+    darkV=1-Math.exp(-Math.max(0,strain-.3)*1.15);
+    if(darkV>.45&&!strainWarned){strainWarned=true;say('Your eyes are drying out… blink to see.',2.5)}
+    if(strain<.2)strainWarned=false;
+    tinnGain.gain.setTargetAtTime(Math.max(0,darkV-.2)*.03,ac.currentTime,.2);
     lidV+=((closed?1:0)-lidV)*Math.min(1,dt*18);lid.style.opacity=lidV;
-    strainBar.style.width=(strain*100)+'%';
-    renderer.domElement.style.filter=strain>.6?`blur(${((strain-.6)*12).toFixed(1)}px)`:'none';
+    strainBar.style.width=Math.min(100,darkV*100)+'%';
     eyesEl.textContent=useCam?(eye.face?(closed?'eyes: CLOSED':'eyes: open')+(eye.err!=null?` · gaze error ~${(eye.err*50).toFixed(0)}%${eye.mode==='3d'?' · head-compensated':''} · C = recalibrate`:''):'no face detected — it can move!'):'eyes: '+(closed?'CLOSED':'open')+' (SPACE)';
     // camera
     shake*=.9;
@@ -552,7 +772,7 @@ function loop(){
     const dir=new THREE.Vector3(aim.x,aim.y,.5).unproject(camera).sub(camera.position).normalize();
     flash.position.copy(camera.position).addScaledVector(new THREE.Vector3(.2,-.25,0).applyQuaternion(camera.quaternion),1);
     flash.target.position.copy(camera.position).addScaledVector(dir,10);
-    flash.intensity=Math.random()<.015?1.5:16*(1-strain*.4);
+    const flick=Math.random()<.012;flash.intensity=flick?4:55;if(flick&&Math.random()<.4)sfx.flicker();
     // monsters (the original, plus one hatched from the decoy light)
     let md=Infinity,gone=false;
     for(const m of monsters){
@@ -564,23 +784,35 @@ function loop(){
       const seen=!closed&&monsterSeen(m);
       const dx=player.x-m.position.x,dz=player.z-m.position.z,d=Math.hypot(dx,dz);md=Math.min(md,d);
       m.rotation.y=Math.atan2(dx,dz);
+      const mpos=new THREE.Vector3(m.position.x,1.2+u.ceil*(H-1.6),m.position.z);
       if(!seen){
-        const speed=(closed?7.5:2.1)*u.speedMul;
+        // every few seconds, while you can't see it, it may climb up onto the ceiling or drop back down
+        u.switchT-=dt;
+        if(u.switchT<=0){u.switchT=4+Math.random()*6;
+          const want=u.ceilTarget?(Math.random()<.5?0:1):(Math.random()<.55?1:0);
+          if(want!==u.ceilTarget&&d>3){u.ceilTarget=want;sfx.scrape(mpos)}}
+        const cs=dt*1.4;u.ceil+=Math.max(-cs,Math.min(cs,u.ceilTarget-u.ceil));
+        const speed=(closed?7.5:2.1)*u.speedMul*(1+u.ceil*.25); // a little faster up there
         const from=cellOf(m.position.x,m.position.z),to=cellOf(player.x,player.z);
         let tx=player.x,tz=player.z;
         if(from[0]!==to[0]||from[1]!==to[1]){const n=nextStep(from,to);tx=n[0]*CELL;tz=n[1]*CELL}
         const vx=tx-m.position.x,vz=tz-m.position.z,vl=Math.hypot(vx,vz)||1,st=Math.min(vl,speed*dt);
         m.position.x+=vx/vl*st;m.position.z+=vz/vl*st;
+        u.walkT+=st*(u.ceil>.5?3.2:2.4);
+        u.skitT-=st;if(u.skitT<=0){u.skitT=u.ceil>.5?.35:.6;sfx.skitter(mpos,u.ceil>.5?.35:.22)}
         u.head.rotation.z=0;u.watchedT=0;
       }else{
         u.watchedT+=dt;u.head.rotation.z=Math.sin(now*40)*.08*Math.min(1,u.watchedT); // twitches under your gaze
         if(d<6)shake=Math.max(shake,.05*(6-d)/6);
       }
-      if(d<1.1){state='dying';killer=m;jumpT=0;scream();lid.style.opacity=0;renderer.domElement.style.filter='none';break}
+      poseMonster(m);
+      if(d<9){u.breathT-=dt;if(u.breathT<=0){u.breathT=2.2+Math.random()*2.5;sfx.breath(mpos)}}
+      if(d<1.1){state='dying';killer=m;jumpT=0;scream();lid.style.opacity=0;tinnGain.gain.setTargetAtTime(0,ac.currentTime,.05);break}
     }
     if(gone){monsters=monsters.filter(m=>!m.userData.removed);say('It sank back into the dark.',2.5)}
     red.style.opacity=Math.max(0,(5-md)/5)*.25;
-    if(now>nextBeat){thump(Math.min(1,.15+Math.max(0,(14-md)/14)));nextBeat=now+Math.max(.32,Math.min(1.4,md/10))}
+    if(now>nextBeat){heartbeat(Math.min(1,.15+Math.max(0,(14-md)/14)));nextBeat=now+Math.max(.38,Math.min(1.4,md/10))}
+    if(now>nextAmb){if(nextAmb)ambientEvent();nextAmb=now+6+Math.random()*10}
     // decoy light: looks like a cold light, but picking it up hatches a second creature over 3 seconds
     for(const d of decoys){
       const g=d.g;if(!g.visible)continue;
@@ -590,7 +822,7 @@ function loop(){
           // the creature takes the orb's colour and grows from the exact spot the orb was collected
           const m=makeMonster({col:d.mat.color.clone(),light:d.pl.color.clone()});m.userData.active=false;
           m.position.set(g.position.x,0,g.position.z);m.scale.setScalar(.01);
-          monsters.push(m);d.hatch={t:0,mon:m};chime();setTimeout(()=>thump(1),400);say('That light was wrong…',3);
+          monsters.push(m);d.hatch={t:0,mon:m};chime();sfx.hatch(g.position.clone());setTimeout(()=>thump(1),400);say('That light was wrong…',3);
         }
       }else{
         const h=d.hatch;h.t+=dt;const k=Math.min(1,h.t/3),m=h.mon;
@@ -608,24 +840,28 @@ function loop(){
       if(Math.hypot(k.position.x-player.x,k.position.z-player.z)<1){k.visible=false;collected++;chime();
         document.getElementById('keys').textContent=`Lights: ${collected} / 4`;
         say(collected<4?'Something stirs.':'The exit is open. RUN.');
-        if(collected===4)doorLight.intensity=4}});
+        if(collected===4){doorLight.intensity=4;sfx.unlock()}}});
     if(collected===4&&Math.hypot(exitCell[0]*CELL-player.x,exitCell[1]*CELL-player.z)<1.4)endGame(true);
   }else if(state==='dying'){
     jumpT+=dt;
     camera.position.set(player.x,1.65,player.z);
     const K=killer,{head,mouth}=K.userData;
-    const p=new THREE.Vector3(K.position.x,2.55,K.position.z);camera.lookAt(p);
+    K.userData.ceil=Math.max(0,K.userData.ceil-dt*3);K.userData.ceilTarget=0;poseMonster(K); // drops down on you from the ceiling
+    K.updateMatrixWorld(true);const p=head.getWorldPosition(new THREE.Vector3());camera.lookAt(p);
     K.position.x+=(player.x+Math.sin(player.yaw)*-.6-K.position.x)*.3;
     K.position.z+=(player.z+Math.cos(player.yaw)*-.6-K.position.z)*.3;
     K.rotation.y=Math.atan2(player.x-K.position.x,player.z-K.position.z);
     head.scale.set(.85+jumpT*.4,1.25+jumpT*.6,.9);mouth.scale.y=1+jumpT*8;
     camera.position.x+=(Math.random()-.5)*.08;camera.position.y+=(Math.random()-.5)*.08;
-    flash.position.copy(camera.position);flash.target.position.copy(p);flash.intensity=12;
+    flash.position.copy(camera.position);flash.target.position.copy(p);flash.intensity=40;
     red.style.opacity=.3+Math.random()*.3;
     if(jumpT>1.4){red.style.opacity=0;lid.style.opacity=1;head.scale.set(.85,1.25,.9);mouth.scale.y=1;endGame(false)}
   }
   if(msgT>0){msgT-=dt;if(msgT<=0)msgEl.style.opacity=0}
-  renderer.render(scene,camera);
+  updateLamps(now);updateDust(now,dt);
+  if(ac)updateListener();
+  lens.uniforms.uTime.value=now;lens.uniforms.uDark.value=state==='play'?darkV:0;
+  composer.render();
 }
 reset();camera.position.set(player.x,1.65,player.z);loop();
 </script>

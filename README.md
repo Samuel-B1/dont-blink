@@ -2,7 +2,7 @@
 
 A small 3D horror game for the browser that you control with your eyes.
 
-A creature stalks you through a dark maze. It can only move when you aren't looking at it. Your webcam tracks your eyes: the flashlight follows where you look, and when you blink, the creature rushes at you. If you stare for too long, your eyes tire and you blink anyway. Collect the 4 cold lights, then find the exit.
+A creature stalks you through a dark maze. It can only move when you aren't looking at it. Your webcam tracks your eyes: the flashlight follows where you look, and when you blink, the creature rushes at you. The longer you keep your eyes open, the darker the world gets: your view closes in and a ringing builds, until you choose to blink. When it can't be seen, it may also climb up and crawl along the ceiling, so look up. Collect the 4 cold lights, then find the exit.
 
 Not every light is real. One decoy, placed somewhere new each game, glows a slightly different shade of blue. Pick it up and over 3 seconds it turns into a second creature of the same colour, right where the light was. It hunts you by the same rules as the first, but more slowly, and after 10 seconds it sinks back into the floor.
 
