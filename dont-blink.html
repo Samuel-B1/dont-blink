@@ -125,7 +125,8 @@ const doorLight=new THREE.PointLight(0xff2200,0,8,1.5);doorLight.position.set(ex
 const decoyCol=new THREE.Color(0x88ccff).offsetHSL(-0.045,0,0),decoyLightCol=new THREE.Color(0x5599ff).offsetHSL(-0.045,0,0);
 // TEST SWITCH: true turns every light into a decoy (the 4 real lights are replaced by decoys), so
 // the exit can never open. Set back to false for the real game.
-const TEST_ALL_DECOYS=true;
+const TEST_ALL_DECOYS=false;
+const HATCHED_SPEED=.6,HATCHED_LIFE=10; // hatched creatures move at 60% speed and vanish after 10 s
 function makeDecoy(){
   const mat=new THREE.MeshBasicMaterial({color:decoyCol.clone()});
   const orb=new THREE.Mesh(new THREE.SphereGeometry(0.22,16,16),mat);
@@ -164,7 +165,7 @@ function makeMonster(tint){
     const arm=new THREE.Mesh(new THREE.CylinderGeometry(.05,.03,1.9,6),sk);arm.position.set(s*.42,1.5,.1);arm.rotation.z=s*.12;arm.rotation.x=-.25;m.add(arm);
   }
   const mLight=new THREE.PointLight(tint?tint.light:0xff0000,tint?1.2:.6,tint?4:3,2);mLight.position.set(0,2.7,.5);m.add(mLight);
-  m.userData={head,mouth,watchedT:0,active:true};
+  m.userData={head,mouth,watchedT:0,active:true,speedMul:1,life:Infinity,sinkT:0};
   scene.add(m);return m;
 }
 const monster=makeMonster();
@@ -553,14 +554,18 @@ function loop(){
     flash.target.position.copy(camera.position).addScaledVector(dir,10);
     flash.intensity=Math.random()<.015?1.5:16*(1-strain*.4);
     // monsters (the original, plus one hatched from the decoy light)
-    let md=Infinity;
+    let md=Infinity,gone=false;
     for(const m of monsters){
       const u=m.userData;if(!u.active)continue;
+      // a hatched creature only lasts HATCHED_LIFE seconds, then sinks into the floor and is removed
+      if(u.life!==Infinity){u.life-=dt;
+        if(u.life<=0){u.sinkT+=dt;const s=Math.max(.01,1-u.sinkT/.8);m.scale.set(1,s,1);u.head.rotation.z=Math.sin(now*40)*.15;
+          if(u.sinkT>=.8){scene.remove(m);u.active=false;u.removed=true;gone=true}continue}}
       const seen=!closed&&monsterSeen(m);
       const dx=player.x-m.position.x,dz=player.z-m.position.z,d=Math.hypot(dx,dz);md=Math.min(md,d);
       m.rotation.y=Math.atan2(dx,dz);
       if(!seen){
-        const speed=closed?7.5:2.1;
+        const speed=(closed?7.5:2.1)*u.speedMul;
         const from=cellOf(m.position.x,m.position.z),to=cellOf(player.x,player.z);
         let tx=player.x,tz=player.z;
         if(from[0]!==to[0]||from[1]!==to[1]){const n=nextStep(from,to);tx=n[0]*CELL;tz=n[1]*CELL}
@@ -573,6 +578,7 @@ function loop(){
       }
       if(d<1.1){state='dying';killer=m;jumpT=0;scream();lid.style.opacity=0;renderer.domElement.style.filter='none';break}
     }
+    if(gone){monsters=monsters.filter(m=>!m.userData.removed);say('It sank back into the dark.',2.5)}
     red.style.opacity=Math.max(0,(5-md)/5)*.25;
     if(now>nextBeat){thump(Math.min(1,.15+Math.max(0,(14-md)/14)));nextBeat=now+Math.max(.32,Math.min(1.4,md/10))}
     // decoy light: looks like a cold light, but picking it up hatches a second creature over 3 seconds
@@ -592,7 +598,7 @@ function loop(){
         d.orb.scale.setScalar(1+k*1.2+Math.sin(now*30)*.2*k);
         g.position.y=1.3+k*1.3; // the orb rises as the body grows up beneath it
         m.scale.set(1,Math.max(.01,k),1);m.rotation.y=Math.atan2(player.x-m.position.x,player.z-m.position.z)+Math.sin(now*25)*.2*(1-k);
-        if(k>=1){g.visible=false;m.scale.setScalar(1);m.userData.active=true;d.hatch=null;
+        if(k>=1){g.visible=false;m.scale.setScalar(1);Object.assign(m.userData,{active:true,speedMul:HATCHED_SPEED,life:HATCHED_LIFE});d.hatch=null;
           const n=monsters.filter(x=>x.userData.active).length;
           say(`There are ${['','one','two','three','four','five','six'][n]||n} of them now.`,3)}
       }
