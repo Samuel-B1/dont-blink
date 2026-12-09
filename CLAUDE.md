@@ -22,6 +22,14 @@ Rules:
 - If the push fails (no network, rejected, conflict), say so plainly. Don't try to work around it with force or reset. Leave the commit local and tell the user what happened.
 - If a change touches how the game is played or run, update `README.md` in the same commit.
 
+## Usage limit: stop at 75%
+
+Never use more than 75% of the plan's session (5-hour) limit or weekly limit.
+
+- Check usage before starting any task, and again between steps of a long task. Use `get_usage` in the desktop app, or `/usage` in the CLI.
+- If either the session or the weekly limit is at 75% or higher, don't go on. Finish or safely stop the current step, commit and push what's done (see above), then tell the user the usage figures and wait for them to say whether to continue.
+- If usage can't be read, say so and ask the user before starting a large task.
+
 ## Running locally
 
 Serve the folder, then open http://localhost:8777/dont-blink.html in Chrome (the webcam only works on localhost or HTTPS):
