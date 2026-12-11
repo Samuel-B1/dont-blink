@@ -22,7 +22,17 @@ python -m http.server 8777
 
 Then go to http://localhost:8777/ and click **Play with eye tracking**.
 
-**Controls:** WASD to move, Shift to run, mouse to look (click to lock the mouse), **C** to recalibrate, **G** to switch the deep gaze model on or off. Without a webcam, hold Space to close your eyes.
+**Controls:** WASD to move, Shift to run, mouse to look (click to lock the mouse), **C** to recalibrate, **G** to switch the deep gaze model on or off. Without a webcam, hold Space to close your eyes. Hold **Q** to read the map if you're playing without a webcam.
+
+## What's down there
+
+- **The creature** only moves when you aren't looking at it, and rushes you when you blink. It can climb onto the ceiling.
+- **The walker** is nothing but footsteps. You can't see it, only hear it, and spot its wet footprints where your light falls. It's slower than you. If it reaches you, it walks straight through you and you're blind for a few seconds, which is when the creature comes for you.
+- **The crawler** lives flat against the walls and follows you, ticking. It can only reach you if you **stand still** for a few seconds: then it peels off the wall and lunges. Keep moving, or freeze it with your gaze.
+- **The mouse** is completely harmless. Every step it takes sounds like thunder.
+- **Noises:** doors slam, things scratch and giggle, someone breathes right behind you, footsteps run past, and sometimes your own footsteps are copied a moment later. None of it is real.
+
+**Mini map:** the bottom-left corner holds a map that only shows where you've already been, plus any lights you've passed. It's nearly invisible until you look straight at it, and since your eyes aim the flashlight, reading it points your light away from whatever is coming.
 
 ## How the eye tracking works
 

@@ -25,13 +25,14 @@ button:hover{background:#400}
 #cdot.shrink{animation:shrink 1.5s ease-in forwards}
 @keyframes shrink{from{width:34px;height:34px}to{width:8px;height:8px}}
 #status{color:#888;font-size:14px;min-height:20px}
+#minimap{position:fixed;left:6px;bottom:6px;width:118px;height:118px;z-index:6;opacity:.06;pointer-events:none;border:1px solid #300;image-rendering:pixelated;display:none}
 </style></head>
 <body>
 <div id="overlay">
   <h1>DON'T BLINK</h1>
   <p>It only moves when you aren't looking at it.<br>Your <b>eyes</b> aim the flashlight. When you <b>blink</b>, it rushes you.<br>
-  The longer you keep your eyes open, the darker the world gets, until you choose to blink.<br>It can climb the walls, so look up. Collect the <span style="color:#6cf">4 cold lights</span>, then find the exit.</p>
-  <p style="font-size:14px;color:#888">WASD move · mouse look (click to lock) · webcam tracks your gaze and blinks<br>No webcam? Hold SPACE to close your eyes; the flashlight follows the mouse centre.</p>
+  The longer you keep your eyes open, the darker the world gets, until you choose to blink.<br>It can climb up to the ceiling, so look up. Collect the <span style="color:#6cf">4 cold lights</span>, then find the exit.<br>It isn't the only thing down here. Listen for footsteps, and don't stand still near the walls.</p>
+  <p style="font-size:14px;color:#888">WASD move · mouse look (click to lock) · webcam tracks your gaze and blinks<br>No webcam? Hold SPACE to close your eyes; the flashlight follows the mouse centre.<br>Your map is in the bottom-left corner and only shows where you've been. Look at it (or hold Q) to read it, but your light goes with your eyes.</p>
   <div><button id="btnEye">Play with eye tracking</button><button id="btnNo">Play without camera</button></div>
   <div id="status"></div>
 </div>
@@ -41,6 +42,7 @@ button:hover{background:#400}
 <video id="cam" playsinline muted></video>
 <div id="gaze"></div>
 <div id="msg"></div>
+<canvas id="minimap" width="150" height="150"></canvas>
 <div id="calib"><div id="ctxt"></div><div id="cdot"></div></div>
 
 <script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}</script>
@@ -346,6 +348,7 @@ function reset(){
   placeDecoys();
   collected=0;keys.forEach(k=>k.visible=!TEST_ALL_DECOYS);strain=0;darkV=0;strainWarned=false;doorLight.intensity=0;
   document.getElementById('keys').textContent='Lights: 0 / 4';
+  resetCreatures();
 }
 
 // ---------- EYE TRACKING (MediaPipe Face Landmarker) ----------
@@ -748,8 +751,23 @@ const sfx={
   flicker(){tone(120,.12,{type:'square',vol:.02,wet:.05});noise(.08,{type:'highpass',freq:4000,vol:.05,wet:0})},
   unlock(){tone(42,3,{type:'sawtooth',to:30,vol:.22,attack:.1,wet:.9});this.clang(null)},
   hatch(pos){noise(2.8,{freq:200,to:1200,q:4,vol:.3,attack:1.5,pos,wet:.6});tone(90,3,{type:'sawtooth',to:45,vol:.08,attack:1,pos,wet:.5})},
-  blinkClose(){noise(.09,{type:'lowpass',freq:500,vol:.04,wet:0})}
+  blinkClose(){noise(.09,{type:'lowpass',freq:500,vol:.04,wet:0})},
+  heavyStep(pos){noise(.3,{type:'lowpass',freq:320,vol:.6,pos,wet:.5});tone(52,.22,{to:34,vol:.3,pos,wet:.3});noise(.06,{type:'highpass',freq:1800,vol:.06,pos,wet:.4,delay:.02})},
+  blinded(){noise(1.2,{type:'lowpass',freq:2500,to:150,vol:.6,attack:.01,wet:.6});tone(3800,4,{vol:.04,attack:.05,wet:.1});tone(45,1.2,{to:30,vol:.4,wet:.2})},
+  tick(pos){for(let i=0;i<2;i++)noise(.02,{type:'highpass',freq:3500+Math.random()*2000,vol:.16,pos,wet:.3,delay:i*.07})},
+  hiss(pos){noise(.8,{type:'highpass',freq:3000,vol:.12,attack:.1,pos,wet:.4})},
+  thunder(pos){noise(2.6,{type:'lowpass',freq:200,to:55,vol:.75,attack:.02,pos,wet:.85});noise(.4,{type:'lowpass',freq:2200,to:250,vol:.4,pos,wet:.6});
+    tone(38,1.8,{type:'sawtooth',to:26,vol:.14,attack:.05,pos,wet:.5});noise(1.6,{type:'lowpass',freq:120,vol:.5,attack:.3,pos,wet:.9,delay:.4})},
+  // mind games: sounds with nothing behind them
+  slam(pos){noise(.6,{type:'lowpass',freq:900,vol:.9,pos,wet:.95});tone(48,.7,{to:30,vol:.45,pos,wet:.7})},
+  scratch(pos){for(let i=0;i<4;i++)noise(.35+Math.random()*.2,{freq:1800+Math.random()*900,to:900,q:9,vol:.14,attack:.05,pos,wet:.6,delay:i*.45})},
+  giggle(pos){for(let i=0;i<6;i++)tone(760-i*25+Math.random()*40,.08,{type:'triangle',to:600,vol:.05,pos,wet:.85,delay:i*.12})},
+  breathBehind(){noise(1.3,{freq:420,to:260,q:2,vol:.22,attack:.55,pos:behind(.6,1.7),wet:.05})},
+  runPast(){const b=behind(4),sx=Math.cos(player.yaw),sz=-Math.sin(player.yaw);
+    for(let i=0;i<10;i++)noise(.12,{type:'lowpass',freq:750,vol:.4,pos:b.clone().add(new THREE.Vector3(sx,0,sz).multiplyScalar(-6+i*1.3)),wet:.45,delay:i*.21})},
+  echoStep(){noise(.14,{type:'lowpass',freq:650,vol:.2,pos:behind(3.5,.1),wet:.4,delay:.24})}
 };
+function behind(dist,y=1.5){return new THREE.Vector3(player.x+Math.sin(player.yaw)*dist,y,player.z+Math.cos(player.yaw)*dist)}
 function updateListener(){
   const L=ac.listener,f=new THREE.Vector3(0,0,-1).applyQuaternion(camera.quaternion),up=new THREE.Vector3(0,1,0).applyQuaternion(camera.quaternion);
   if(L.positionX){L.positionX.value=camera.position.x;L.positionY.value=camera.position.y;L.positionZ.value=camera.position.z;
@@ -758,7 +776,9 @@ function updateListener(){
 }
 function ambientEvent(){ // something happens somewhere in the dark
   const a=Math.random()*6.3,r=5+Math.random()*10,pos=new THREE.Vector3(player.x+Math.cos(a)*r,.5+Math.random()*2.8,player.z+Math.sin(a)*r);
-  const pickS=['clang','creak','creak','drip','drip','knock','whisper'][Math.random()*7|0];sfx[pickS](pos);
+  const all=['clang','creak','drip','drip','knock','whisper','slam','scratch','giggle','breathBehind','runPast','follow'],pickS=all[Math.random()*all.length|0];
+  if(pickS==='follow')echoT=8;        // for a while, something copies your footsteps a little behind you
+  else sfx[pickS](pos);
 }
 function scream(){
   const len=ac.sampleRate*1.5,b=ac.createBuffer(1,len,ac.sampleRate),d=b.getChannelData(0);
@@ -784,8 +804,8 @@ function nextStep(from,to){ // BFS on grid
   while(true){const p=prev.get(key(...cur));if(!p||(p[0]===from[0]&&p[1]===from[1]))return cur;cur=p}
 }
 const ray=new THREE.Raycaster(),tmp=new THREE.Vector3(),aim=new THREE.Vector2();
-function monsterSeen(m){
-  const headPos=tmp.set(m.position.x,1.9+m.userData.ceil*(H-.45-1.9),m.position.z); // up at the ceiling when it's crawling there
+function monsterSeen(m){return pointSeen(new THREE.Vector3(m.position.x,1.9+m.userData.ceil*(H-.45-1.9),m.position.z))} // up at the ceiling when it's crawling there
+function pointSeen(headPos){
   const dist=headPos.distanceTo(camera.position);if(dist>24)return false;
   const p=headPos.clone().project(camera);
   if(p.z>1||Math.abs(p.x)>1.05||Math.abs(p.y)>1.05)return false;
@@ -798,15 +818,151 @@ function monsterSeen(m){
 const msgEl=document.getElementById('msg');let msgT=0;
 function say(t,dur=2.5){msgEl.textContent=t;msgEl.style.opacity=1;msgT=dur}
 
-function endGame(win){
+function endGame(win){ // deathMsg (set by whatever got you) replaces the default line
   state='over';document.exitPointerLock();
   const ov=document.getElementById('overlay');
   setTimeout(()=>{
     ov.style.display='flex';
     ov.querySelector('h1').textContent=win?'YOU ESCAPED':'YOU BLINKED';
-    ov.querySelector('p').innerHTML=win?`You got out in ${((performance.now()-t0)/1000).toFixed(0)} seconds.<br>It's still in there. Watching.`:'It was right in front of you the whole time.';
+    ov.querySelector('p').innerHTML=win?`You got out in ${((performance.now()-t0)/1000).toFixed(0)} seconds.<br>It's still in there. Watching.`:(deathMsg||'It was right in front of you the whole time.');
     document.getElementById('btnEye').textContent=useCam?'Play again (eye tracking)':'Play with eye tracking';
   },win?200:1600);
+}
+
+// ---------- OTHER THINGS DOWN HERE ----------
+let blindT=0,blindK=0,stillT=0,echoT=0,deathMsg='';
+const randCell=(farCells=0,near=null,within=99)=>{
+  const ok=openCells.filter(p=>Math.abs(p[0]*CELL-player.x)+Math.abs(p[1]*CELL-player.z)>=farCells*CELL&&(!near||Math.abs(p[0]-near[0])+Math.abs(p[1]-near[1])<=within));
+  const a=ok.length?ok:openCells;return a[Math.random()*a.length|0]};
+// move o.x/o.z toward (tx,tz) along the corridors; returns the distance moved
+function chase(o,speed,dt,tx,tz){
+  const from=cellOf(o.x,o.z),to=cellOf(tx,tz);
+  if(from[0]!==to[0]||from[1]!==to[1]){const n=nextStep(from,to);tx=n[0]*CELL;tz=n[1]*CELL}
+  const vx=tx-o.x,vz=tz-o.z,vl=Math.hypot(vx,vz)||1,st=Math.min(vl,speed*dt);o.x+=vx/vl*st;o.z+=vz/vl*st;o.vx=vx/vl;o.vz=vz/vl;return st}
+
+// ---- 1. THE WALKER: nothing there but footsteps (and wet prints where the light catches them). If it reaches you, you go blind. ----
+function footTex(){const[c,g]=canvas(64);g.fillStyle='rgba(25,6,4,.95)';
+  g.beginPath();g.ellipse(32,42,9,17,0,0,7);g.fill();
+  for(let i=0;i<4;i++){g.beginPath();g.ellipse(21+i*7,13+Math.abs(i-1.5)*2.5,3.2,4.2,0,0,7);g.fill()}return tex(c,true)}
+const printMat=new THREE.MeshStandardMaterial({map:footTex(),transparent:true,roughness:.15,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-3});
+const prints=[];let printI=0;
+for(let i=0;i<18;i++){const p=new THREE.Mesh(new THREE.PlaneGeometry(.2,.36),printMat.clone());p.visible=false;p.receiveShadow=true;p.userData.age=0;scene.add(p);prints.push(p)}
+const walker={x:0,z:0,vx:0,vz:1,stepD:0,side:1,wait:0};
+function resetWalker(){const c=randCell(7);walker.x=c[0]*CELL;walker.z=c[1]*CELL;walker.wait=12}
+function updateWalker(dt){
+  for(const p of prints)if(p.visible){p.userData.age+=dt;p.material.opacity=Math.max(0,1-p.userData.age/9);if(p.userData.age>9)p.visible=false}
+  if(walker.wait>0){walker.wait-=dt;return}
+  const st=chase(walker,1.45,dt,player.x,player.z); // slower than you walk: if you hear it, you can get away
+  walker.stepD-=st;
+  if(walker.stepD<=0){walker.stepD=.75;walker.side*=-1;
+    const px=walker.x+walker.vz*.13*walker.side,pz=walker.z-walker.vx*.13*walker.side;
+    sfx.heavyStep(new THREE.Vector3(px,.05,pz));
+    const p=prints[printI++%prints.length];p.position.set(px,.012,pz);p.rotation.set(-Math.PI/2,0,Math.atan2(walker.vx,walker.vz)+Math.PI);
+    p.userData.age=0;p.material.opacity=1;p.visible=true}
+  if(Math.hypot(player.x-walker.x,player.z-walker.z)<.8){
+    blindT=5;sfx.blinded();shake=.25;say("Something walked through you. You can't see.",3);resetWalker()}
+}
+
+// ---- 2. THE CRAWLER: lives flat against the walls. It can only reach you when you stand still. ----
+const crawler=(()=>{const g=new THREE.Group(),body=new THREE.Group();g.add(body);
+  const hide=new THREE.MeshStandardMaterial({color:0x35302b,roughness:.6});
+  const mk=(geo,mt,x,y,z,p=body)=>{const o=new THREE.Mesh(geo,mt);o.position.set(x,y,z);o.castShadow=true;p.add(o);return o};
+  mk(new THREE.SphereGeometry(.3,12,10),hide,0,0,0).scale.set(.75,1.6,.42);
+  const head=mk(new THREE.SphereGeometry(.2,12,10),skin,0,.58,.05);head.scale.set(1,1.1,.8);
+  const mouth=mk(new THREE.BoxGeometry(.14,.05,.04),mouthMat,0,.49,.2);
+  for(let i=0;i<6;i++)mk(new THREE.SphereGeometry(.024,6,6),eyeMat,(i%3-1)*.07,i<3?.66:.6,.18); // six little eyes
+  const legs=[];
+  for(let i=0;i<6;i++){const side=i<3?-1:1,row=i%3,piv=new THREE.Group();piv.position.set(side*.15,.3-row*.3,0);body.add(piv);
+    const a=new THREE.Mesh(new THREE.CylinderGeometry(.025,.018,.55,5),skin);a.rotation.z=Math.PI/2;a.position.x=side*.27;a.castShadow=true;piv.add(a);
+    const k=new THREE.Group();k.position.x=side*.54;k.rotation.y=side*.9;piv.add(k); // knees bend back so the feet grip the wall
+    const b=new THREE.Mesh(new THREE.CylinderGeometry(.018,.005,.5,5),skin);b.rotation.z=Math.PI/2;b.position.x=side*.25;b.castShadow=true;k.add(b);
+    legs.push(piv)}
+  const eye=new THREE.PointLight(0xff2200,.5,2.5,2);eye.position.set(0,.62,.4);body.add(eye);
+  scene.add(g);
+  return{g,body,head,mouth,legs,base:{x:0,z:0},wall:[1,0],pos:new THREE.Vector3(),walkT:0,attack:false,tickT:0,tilt:0}})();
+const wallDirs=(c,r)=>[[1,0],[-1,0],[0,1],[0,-1]].filter(([dc,dr])=>isWall(c+dc,r+dr));
+function crawlerTarget(cr){return new THREE.Vector3(cr.base.x+cr.wall[0]*(CELL/2-.24),cr.attack?1.55:2.35,cr.base.z+cr.wall[1]*(CELL/2-.24))}
+function resetCrawler(){const cr=crawler,c=randCell(7);cr.base.x=c[0]*CELL;cr.base.z=c[1]*CELL;cr.wall=wallDirs(...c)[0]||[1,0];cr.attack=false;
+  cr.pos.copy(crawlerTarget(cr));cr.g.position.copy(cr.pos);cr.head.scale.set(1,1.1,.8);cr.mouth.scale.y=1}
+function updateCrawler(dt,now,closed){
+  const cr=crawler,d=Math.hypot(player.x-cr.pos.x,player.z-cr.pos.z);
+  const seen=!closed&&blindT<=0&&pointSeen(cr.pos.clone());
+  if(stillT>2.5&&d<9&&!cr.attack){cr.attack=true;sfx.scrape(cr.pos.clone());say('Something peels off the wall… MOVE.',2.5)}
+  if(stillT===0&&cr.attack){cr.attack=false;sfx.hiss(cr.pos.clone())}
+  if(!seen){
+    let st=0;const bd=Math.hypot(player.x-cr.base.x,player.z-cr.base.z);
+    if(cr.attack||bd>3.2)st=chase(cr.base,cr.attack?4.4:1.3,dt,player.x,player.z); // otherwise it waits, a few metres away
+    cr.walkT+=st*7;cr.tickT-=st;if(cr.tickT<=0){cr.tickT=.45;sfx.tick(cr.pos.clone())}
+    const [c,r]=cellOf(cr.base.x,cr.base.z),ws=wallDirs(c,r);
+    if(ws.length&&!ws.some(w=>w[0]===cr.wall[0]&&w[1]===cr.wall[1]))cr.wall=ws[Math.random()*ws.length|0];
+    cr.pos.lerp(crawlerTarget(cr),Math.min(1,dt*4));
+    // tilt the body to crawl head-first along the wall
+    const tx=Math.cos(Math.atan2(-cr.wall[0],-cr.wall[1])),tz=-Math.sin(Math.atan2(-cr.wall[0],-cr.wall[1]));
+    const along=st>0?((cr.base.vx||0)*tx+(cr.base.vz||0)*tz):0;cr.tilt+=(-along*1.1-cr.tilt)*Math.min(1,dt*4);
+    cr.head.rotation.z=0;
+  }else cr.head.rotation.z=Math.sin(now*45)*.12;
+  cr.g.position.copy(cr.pos);cr.g.rotation.y=Math.atan2(-cr.wall[0],-cr.wall[1]);cr.body.rotation.z=cr.tilt;
+  cr.legs.forEach((l,i)=>l.rotation.z=Math.sin(cr.walkT+i*2.1)*.35);
+  if(cr.attack&&d<1.3){state='dying';killer=crawler;jumpT=0;scream();lid.style.opacity=0;tinnGain.gain.setTargetAtTime(0,ac.currentTime,.05);
+    deathMsg='It came off the wall while you stood still.'}
+}
+function crawlerDeath(dt){
+  const cr=crawler;jumpT+=dt;camera.position.set(player.x,1.65,player.z);
+  const to=cr.g.position.clone().sub(camera.position).normalize().multiplyScalar(.55).add(camera.position);
+  cr.g.position.lerp(to,.25);cr.g.lookAt(camera.position);cr.body.rotation.z=0;
+  const p=cr.head.getWorldPosition(new THREE.Vector3());camera.lookAt(p);
+  cr.head.scale.set(1+jumpT*.5,1.1+jumpT*.6,.8);cr.mouth.scale.y=1+jumpT*9;cr.legs.forEach((l,i)=>l.rotation.z=Math.sin(jumpT*40+i)*.6);
+  camera.position.x+=(Math.random()-.5)*.08;camera.position.y+=(Math.random()-.5)*.08;
+  flash.position.copy(camera.position);flash.target.position.copy(p);flash.intensity=40;red.style.opacity=.3+Math.random()*.3;
+  if(jumpT>1.3){red.style.opacity=0;lid.style.opacity=1;endGame(false)}
+}
+
+// ---- 3. THE MOUSE: completely harmless. Every step it takes sounds like thunder. ----
+const mouse=(()=>{const g=new THREE.Group(),fur=new THREE.MeshStandardMaterial({color:0x6b625a,roughness:.9}),pink=new THREE.MeshStandardMaterial({color:0xc89a8a,side:THREE.DoubleSide});
+  const b=new THREE.Mesh(new THREE.SphereGeometry(.06,10,8),fur);b.scale.set(1,.8,1.7);b.position.y=.05;g.add(b);
+  const h=new THREE.Mesh(new THREE.SphereGeometry(.035,8,8),fur);h.position.set(0,.06,.11);g.add(h);
+  for(const s of[-1,1]){const e=new THREE.Mesh(new THREE.CircleGeometry(.02,8),pink);e.position.set(s*.028,.1,.1);g.add(e)}
+  const tail=new THREE.Mesh(new THREE.CylinderGeometry(.004,.002,.18,4),pink);tail.rotation.x=Math.PI/2.2;tail.position.set(0,.03,-.18);g.add(tail);
+  g.traverse(o=>{if(o.isMesh)o.castShadow=true});scene.add(g);
+  return{g,x:0,z:0,vx:0,vz:1,tx:0,tz:0,pause:0,stepT:0}})();
+function resetMouse(){const c=randCell(4);mouse.x=mouse.tx=c[0]*CELL;mouse.z=mouse.tz=c[1]*CELL;mouse.pause=6}
+function updateMouse(dt){
+  const ms=mouse;
+  if(ms.pause>0){ms.pause-=dt;if(ms.pause<=0){ // pick somewhere new to scurry: often toward wherever you are
+      const c=Math.random()<.4?randCell(0,cellOf(player.x,player.z),3):randCell(0,cellOf(ms.x,ms.z),3);ms.tx=c[0]*CELL;ms.tz=c[1]*CELL}}
+  else{const st=chase(ms,1.1,dt,ms.tx,ms.tz);
+    ms.stepT-=dt;if(ms.stepT<=0&&st>0){ms.stepT=.6;const pos=new THREE.Vector3(ms.x,.1,ms.z);sfx.thunder(pos);
+      shake=Math.max(shake,.12*Math.max(0,1-Math.hypot(player.x-ms.x,player.z-ms.z)/12))}
+    if(Math.hypot(ms.tx-ms.x,ms.tz-ms.z)<.05)ms.pause=3+Math.random()*7}
+  ms.g.position.set(ms.x,0,ms.z);ms.g.rotation.y=Math.atan2(ms.vx,ms.vz);
+}
+
+// ---- MINI MAP: only shows where you've been, and sits in the worst corner. Reading it means aiming your light away. ----
+const mm=document.getElementById('minimap'),mg=mm.getContext('2d'),visited=new Uint8Array(R*C);let mmOp=.1;
+function updateMinimap(dt,lookingAtIt){
+  const [pc,pr]=cellOf(player.x,player.z);
+  for(const[dc,dr]of[[0,0],[1,0],[-1,0],[0,1],[0,-1]])if(!isWall(pc+dc,pr+dr))visited[(pr+dr)*C+pc+dc]=1;
+  mmOp+=((lookingAtIt?.95:.06)-mmOp)*Math.min(1,dt*5);mm.style.opacity=mmOp.toFixed(3);
+  if(mmOp<.04)return;
+  const s=mm.width/C,near=(c,r)=>[[0,0],[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,1],[1,-1],[-1,-1]].some(([dc,dr])=>visited[(r+dr)*C+c+dc]);
+  mg.fillStyle='#000';mg.fillRect(0,0,mm.width,mm.height);
+  for(let r=0;r<R;r++)for(let c=0;c<C;c++){
+    if(isWall(c,r)){if(r>0&&c>0&&r<R-1&&c<C-1?near(c,r):near(Math.min(C-2,Math.max(1,c)),Math.min(R-2,Math.max(1,r)))){mg.fillStyle='#3a0d0d';mg.fillRect(c*s,r*s,s,s)}}
+    else if(visited[r*C+c]){mg.fillStyle=(c===exitCell[0]&&r===exitCell[1])?(collected===4?'#d22':'#611'):'#2b2727';mg.fillRect(c*s,r*s,s,s)}}
+  // lights you've walked past but not taken (the wrong one looks the same here too)
+  for(const o of[...keys,...decoys.filter(d=>!d.hatch).map(d=>d.g)]){if(!o.visible)continue;const[c,r]=cellOf(o.position.x,o.position.z);
+    if(visited[r*C+c]){mg.fillStyle='#7cf';mg.beginPath();mg.arc((c+.5)*s,(r+.5)*s,s*.25,0,7);mg.fill()}}
+  const x=(player.x/CELL+.5)*s,y=(player.z/CELL+.5)*s,fx=-Math.sin(player.yaw),fz=-Math.cos(player.yaw);
+  mg.fillStyle='#eee';mg.beginPath();mg.moveTo(x+fx*s*.5,y+fz*s*.5);mg.lineTo(x-fx*s*.3-fz*s*.3,y-fz*s*.3+fx*s*.3);mg.lineTo(x-fx*s*.3+fz*s*.3,y-fz*s*.3-fx*s*.3);mg.fill();
+}
+
+function resetCreatures(){resetWalker();resetCrawler();resetMouse();prints.forEach(p=>p.visible=false);visited.fill(0);blindT=blindK=stillT=echoT=0;deathMsg=''}
+function updateCreatures(dt,now,closed){
+  if(blindT>0)blindT=Math.max(0,blindT-dt);blindK=Math.min(1,blindT/1.5); // the last 1.5 s fades back in
+  if(echoT>0)echoT-=dt;
+  updateWalker(dt);if(state!=='play')return;
+  updateCrawler(dt,now,closed);if(state!=='play')return;
+  updateMouse(dt);
 }
 
 // ---------- START ----------
@@ -814,7 +970,7 @@ async function begin(cam){
   useCam=cam;if(!ac)startAudio();
   if(cam)startL2CS(); // loads in the background while the face is found
   if(cam&&!landmarker){try{await startTracking()}catch(e){console.error(e);document.getElementById('status').textContent='Eye tracking failed ('+e.message+'). Use "Play without camera".';return}}
-  reset();document.getElementById('overlay').style.display='none';
+  reset();document.getElementById('overlay').style.display='none';document.getElementById('minimap').style.display='block';
   if(cam&&!eye.model){state='calib';await calibrate()}
   state='play';t0=performance.now();
   renderer.domElement.requestPointerLock()?.catch?.(()=>{});
@@ -841,7 +997,8 @@ function loop(){
     if(fx||fz){const l=Math.hypot(fx,fz);fx/=l;fz/=l;const s=Math.sin(player.yaw),c=Math.cos(player.yaw);moveTo(player.x+(fx*c+fz*s)*sp,player.z+(-fx*s+fz*c)*sp)}
     const moving=!!(fx||fz),run=moving&&keysDown.ShiftLeft;
     const bob=moving?Math.sin(now*(run?12:9))*.04:0;
-    if(moving){stepT-=dt;if(stepT<=0){sfx.step(run);stepT=run?.34:.5}}else stepT=0;
+    if(moving){stepT-=dt;if(stepT<=0){sfx.step(run);stepT=run?.34:.5;if(echoT>0)sfx.echoStep()}}else stepT=0;
+    stillT=moving?0:stillT+dt;
     // eyes: no forced blink. The longer they stay open, the darker the world gets, until YOU blink.
     const closed=useCam?(eye.closed||!eye.face):!!keysDown.Space;
     if(closed&&!wasClosed)sfx.blinkClose();wasClosed=closed;
@@ -850,7 +1007,7 @@ function loop(){
     if(darkV>.45&&!strainWarned){strainWarned=true;say('Your eyes are drying out… blink to see.',2.5)}
     if(strain<.2)strainWarned=false;
     tinnGain.gain.setTargetAtTime(Math.max(0,darkV-.2)*.03,ac.currentTime,.2);
-    lidV+=((closed?1:0)-lidV)*Math.min(1,dt*18);lid.style.opacity=lidV;
+    lidV+=((closed?1:0)-lidV)*Math.min(1,dt*18);lid.style.opacity=Math.max(lidV,blindK*.97);
     strainBar.style.width=Math.min(100,darkV*100)+'%';
     eyesEl.textContent=useCam?(eye.face?(closed?'eyes: CLOSED':'eyes: open')+(eye.err!=null?` · gaze error ~${(eye.err*50).toFixed(0)}%${eye.mode==='3d'?' · head-compensated':''}${eye.l2geom?` · deep model ${eye.fuse?'ON':'off'} (G)`:L2.status!=='off'?` · deep model ${L2.status}`:''} · C = recalibrate`:''):'no face detected — it can move!'):'eyes: '+(closed?'CLOSED':'open')+' (SPACE)';
     // camera
@@ -858,7 +1015,8 @@ function loop(){
     camera.position.set(player.x+(Math.random()-.5)*shake,1.65+bob+(Math.random()-.5)*shake,player.z);
     camera.rotation.set(player.pitch,player.yaw,0,'YXZ');camera.updateMatrixWorld();
     // gaze-driven flashlight
-    if(useCam){aim.set(eye.gx,eye.gy);gazeEl.style.left=((aim.x+1)/2*innerWidth)+'px';gazeEl.style.top=((1-aim.y)/2*innerHeight)+'px'}else aim.set(0,0);
+    if(useCam){aim.set(eye.gx,eye.gy);gazeEl.style.left=((aim.x+1)/2*innerWidth)+'px';gazeEl.style.top=((1-aim.y)/2*innerHeight)+'px'}else if(keysDown.KeyQ)aim.set(-.88,-.82);else aim.set(0,0);
+    updateMinimap(dt,!closed&&aim.x<-.6&&aim.y<-.5);
     const dir=new THREE.Vector3(aim.x,aim.y,.5).unproject(camera).sub(camera.position).normalize();
     flash.position.copy(camera.position).addScaledVector(new THREE.Vector3(.2,-.25,0).applyQuaternion(camera.quaternion),1);
     flash.target.position.copy(camera.position).addScaledVector(dir,10);
@@ -871,7 +1029,7 @@ function loop(){
       if(u.life!==Infinity){u.life-=dt;
         if(u.life<=0){u.sinkT+=dt;const s=Math.max(.01,1-u.sinkT/.8);m.scale.set(1,s,1);u.head.rotation.z=Math.sin(now*40)*.15;
           if(u.sinkT>=.8){scene.remove(m);u.active=false;u.removed=true;gone=true}continue}}
-      const seen=!closed&&monsterSeen(m);
+      const seen=!closed&&blindT<=0&&monsterSeen(m);
       const dx=player.x-m.position.x,dz=player.z-m.position.z,d=Math.hypot(dx,dz);md=Math.min(md,d);
       m.rotation.y=Math.atan2(dx,dz);
       const mpos=new THREE.Vector3(m.position.x,1.2+u.ceil*(H-1.6),m.position.z);
@@ -900,9 +1058,10 @@ function loop(){
       if(d<1.1){state='dying';killer=m;jumpT=0;scream();lid.style.opacity=0;tinnGain.gain.setTargetAtTime(0,ac.currentTime,.05);break}
     }
     if(gone){monsters=monsters.filter(m=>!m.userData.removed);say('It sank back into the dark.',2.5)}
+    if(state==='play')updateCreatures(dt,now,closed);
     red.style.opacity=Math.max(0,(5-md)/5)*.25;
     if(now>nextBeat){heartbeat(Math.min(1,.15+Math.max(0,(14-md)/14)));nextBeat=now+Math.max(.38,Math.min(1.4,md/10))}
-    if(now>nextAmb){if(nextAmb)ambientEvent();nextAmb=now+6+Math.random()*10}
+    if(now>nextAmb){if(nextAmb)ambientEvent();nextAmb=now+5+Math.random()*7}
     // decoy light: looks like a cold light, but picking it up hatches a second creature over 3 seconds
     for(const d of decoys){
       const g=d.g;if(!g.visible)continue;
@@ -932,6 +1091,7 @@ function loop(){
         say(collected<4?'Something stirs.':'The exit is open. RUN.');
         if(collected===4){doorLight.intensity=4;sfx.unlock()}}});
     if(collected===4&&Math.hypot(exitCell[0]*CELL-player.x,exitCell[1]*CELL-player.z)<1.4)endGame(true);
+  }else if(state==='dying'&&killer===crawler){crawlerDeath(dt)
   }else if(state==='dying'){
     jumpT+=dt;
     camera.position.set(player.x,1.65,player.z);
@@ -950,7 +1110,7 @@ function loop(){
   if(msgT>0){msgT-=dt;if(msgT<=0)msgEl.style.opacity=0}
   updateLamps(now);updateDust(now,dt);
   if(ac)updateListener();
-  lens.uniforms.uTime.value=now;lens.uniforms.uDark.value=state==='play'?darkV:0;
+  lens.uniforms.uTime.value=now;lens.uniforms.uDark.value=state==='play'?Math.max(darkV,blindK):0;
   composer.render();
 }
 reset();camera.position.set(player.x,1.65,player.z);loop();
