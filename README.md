@@ -22,13 +22,18 @@ python -m http.server 8777
 
 Then go to http://localhost:8777/ and click **Play with eye tracking**.
 
-**Controls:** WASD to move, Shift to run, mouse to look (click to lock the mouse), **C** to recalibrate. Without a webcam, hold Space to close your eyes.
+**Controls:** WASD to move, Shift to run, mouse to look (click to lock the mouse), **C** to recalibrate, **G** to switch the deep gaze model on or off. Without a webcam, hold Space to close your eyes.
 
 ## How the eye tracking works
 
 - **Face zoom:** the game finds your face in the webcam image, crops in on it, and keeps following it as you move.
 - **Landmarks:** [MediaPipe Face Landmarker](https://developers.google.com/mediapipe/solutions/vision/face_landmarker) finds 478 points on your face, including your irises, plus your head rotation and blinks.
 - **3D gaze model:** each frame, the game works out where your eyes are in 3D, how your head is turned, and where your irises point. It then calculates where that line of sight hits the screen.
+- **Deep gaze model:** [L2CS-Net](https://github.com/Ahmednull/L2CS-Net), a neural network trained to estimate gaze direction from a face image, runs on your graphics chip through [LiteRT.js](https://ai.google.dev/edge/litert/web) about 5 times a second. It gives an accurate overall direction, and the fast iris tracker fills in smooth movement between its readings. It needs a browser with WebGPU (current Chrome or Edge) and a one-time 48 MB download, cached afterwards. Without WebGPU the game uses the iris tracker alone.
 - **Calibration:** you follow a grid of dots, then a few more dots from three head positions. This teaches the model your eyes, your screen size, your webcam's field of view and which way your head rotation is reported, so the aim holds when you move your head.
 
 Everything runs in the browser, and no video leaves your computer. Three.js and MediaPipe load from public CDNs.
+
+## Licences
+
+The game's own code is in this repository. The deep gaze model is the [LiteRT conversion of L2CS-Net](https://huggingface.co/litert-community/L2CS-Gaze360-LiteRT) (MIT-licensed code). It was trained on the Gaze360 dataset, whose terms exclude commercial use of models trained on it, so this game must stay non-commercial while it uses that model.

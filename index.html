@@ -470,7 +470,7 @@ function lm(p,res,iters=60){ // Levenberg–Marquardt with a numeric Jacobian
   }
   return{p,c};
 }
-function fitGeom(G,Y,ext=false,init=null){
+function fitGeom(G,Y,ext=false,init=null,gain0=2.5){ // gain0: starting eye gain (≈2.5 for iris ratios, ≈1 for angles)
   const S=scrCm(),n=G.length,w=Math.sqrt(n)*.02;
   const res=p=>{const r=[];for(let k=0;k<n;k++){const q=geomPredict(p,G[k],S);r.push(q[0]-Y[k][0],q[1]-Y[k][1])}
     if(p.length>6)r.push(w*(p[6]-1),w*(p[7]-1)); // gentle pull toward the default guesses
@@ -479,7 +479,7 @@ function fitGeom(G,Y,ext=false,init=null){
   if(init)best=lm(init.slice(0,6),res);
   else{const mu=G.reduce((s,g)=>s+g.u,0)/n,mv=G.reduce((s,g)=>s+g.v,0)/n;
     for(const sx of[1,-1])for(const sy of[1,-1]){ // try each sign of the eye gains, keep the best fit
-      const f=lm([mu,mv,2.5*sx,2.5*sy,0,-(S.H/2+1)],res);if(!best||f.c<best.c)best=f}}
+      const f=lm([mu,mv,gain0*sx,gain0*sy,0,-(S.H/2+1)],res);if(!best||f.c<best.c)best=f}}
   if(ext)best=lm([...best.p,1,1],res);
   return best.p;
 }
@@ -500,14 +500,21 @@ async function calibrate(){
   await sleep(1800);cropCv.classList.remove('big');
   txt.innerHTML='CALIBRATION<br><span style="font-size:18px">Follow the red dot with your eyes. Keep your head fairly still.</span>';
   await sleep(2200);txt.textContent='';dot.style.display='block';
-  const X=[],RAW=[],Y=[],bl=[];
+  const X=[],RAW=[],Y=[],bl=[],G2=[],Y2=[]; // G2/Y2: L2CS-Net samples
+  if(L2.status==='loading'){ // give the deep model a chance to finish loading so it can be calibrated too
+    const t0l=performance.now();dot.style.display='none';
+    while(L2.status==='loading'&&performance.now()-t0l<45000){txt.innerHTML=`LOADING DEEP GAZE MODEL… ${((performance.now()-t0l)/1000).toFixed(0)} s<br><span style="font-size:16px">48 MB, first time only</span>`;await sleep(250)}
+    txt.textContent='';
+  }
   const runDots=async pts=>{
     dot.style.display='block';
     for(const[tx,ty]of pts){
       dot.style.left=((tx+1)/2*innerWidth)+'px';dot.style.top=((1-ty)/2*innerHeight)+'px';
       dot.classList.remove('shrink');void dot.offsetWidth;dot.classList.add('shrink');
-      await sleep(650);eye.samples=[];await sleep(850);
+      await sleep(650);eye.samples=[];eye.l2samples=[];await sleep(850);
       for(const s of eye.samples){bl.push(s.blink);if(s.blink<.4){X.push(s.f);RAW.push(s.raw);Y.push([tx,ty])}}
+      for(const s of eye.l2samples){G2.push(s);Y2.push([tx,ty])}
+      eye.l2samples=null;
     }
     eye.samples=null;dot.style.display='none';
   };
@@ -553,8 +560,16 @@ async function calibrate(){
   // prefer the 3D model (it survives head movement); fall back to the old one only if the 3D fit clearly failed
   eye.mode=geoErr<=linErr*1.3+0.03?'3d':'linear';
   eye.err=eye.mode==='3d'?geoErr:linErr;
-  console.log('gaze fit',{linErr,geoErr,mode:eye.mode,params:eye.geom,axes:axisCheck.locked,posesDone});
-  txt.innerHTML=`Calibrated · average error ${(eye.err*50).toFixed(0)}% of the screen${eye.mode==='3d'?' · head-movement compensation ON':''}<br><span style="font-size:16px">Head positions used: ${posesDone} / 3 · Press C any time to recalibrate</span>`;
+  // deep model: same screen geometry, but its gaze angles are already in camera space (no head rotation needed)
+  eye.l2geom=null;eye.off=null;eye.l2err=null;eye.fuse=false;
+  if(G2.length>=25){
+    eye.l2geom=fitGeom(G2,Y2,posesDone>=2,null,1);
+    eye.l2err=G2.reduce((s,g,k)=>{const p=geomPredict(eye.l2geom,g);return s+Math.hypot(p[0]-Y2[k][0],p[1]-Y2[k][1])},0)/G2.length;
+    eye.fuse=eye.l2err<eye.err*1.15; // use it when it's at least about as good as the iris tracker
+  }
+  console.log('gaze fit',{linErr,geoErr,mode:eye.mode,params:eye.geom,axes:axisCheck.locked,posesDone,l2Samples:G2.length,l2Err:eye.l2err,fuse:eye.fuse,l2:L2.status});
+  const l2txt=eye.l2err!=null?` · deep model error ${(eye.l2err*50).toFixed(0)}% → ${eye.fuse?'ON':'off'} (G toggles)`:` · deep model: ${L2.status}`;
+  txt.innerHTML=`Calibrated · iris error ${(eye.err*50).toFixed(0)}%${l2txt}<br><span style="font-size:16px">Head positions used: ${posesDone} / 3 · Press C any time to recalibrate</span>`;
   await sleep(1600);cal.style.display='none';txt.textContent='';return true;
 }
 async function startTracking(){
@@ -598,10 +613,62 @@ function updateEyes(){
   if(eye.samples)eye.samples.push({f,g,blink,raw:{L:res.faceLandmarks[0],M:M?Array.from(M):null,vw,vh}});
   eye.blink=blink;
   eye.closed=blink>Math.max(0.4,eye.bb+0.25);
+  if(L2.ready&&!L2.busy&&!eye.closed&&performance.now()-L2.lastRun>L2_INTERVAL)runL2CS(res.faceLandmarks[0],vw,vh,g.E);
   if(!eye.closed&&eye.model){ // gaze freezes while blinking
-    const t=performance.now()/1000,[px,py]=eye.mode==='3d'?geomPredict(eye.geom,g):predict(eye.model,f);
+    let [px,py]=eye.mode==='3d'?geomPredict(eye.geom,g):predict(eye.model,f);
+    eye.rawPred=[px,py];
+    // Fusion: L2CS-Net gives an accurate absolute direction a few times a second; the fast iris tracker fills in
+    // the motion between. We add L2CS's correction (its answer minus the iris answer at the same moment).
+    if(eye.fuse&&eye.off){px+=eye.off[0];py+=eye.off[1]}
+    const t=performance.now()/1000;
     eye.gx=Math.max(-1,Math.min(1,fx1.f(px,t)));eye.gy=Math.max(-1,Math.min(1,fy1.f(py,t)));
   }
+}
+
+// ---------- L2CS-NET DEEP GAZE MODEL ----------
+// L2CS-Net (MIT code: github.com/Ahmednull/L2CS-Net), ResNet-50 trained on Gaze360 (research / non-commercial terms),
+// in Google's LiteRT browser format from huggingface.co/litert-community/L2CS-Gaze360-LiteRT, run on the GPU with LiteRT.js.
+// Input: the face cropped to 448×448, ImageNet-normalised, NCHW. Output: yaw and pitch as softmax over 90 bins of 4°.
+const L2_URL='https://huggingface.co/litert-community/L2CS-Gaze360-LiteRT/resolve/main/gaze_fp16.tflite';
+const LITERT='https://cdn.jsdelivr.net/npm/@litertjs/core@2.6.0';
+const L2_INTERVAL=200; // ms between runs: about 5 a second, leaving the GPU free for the game
+const R_I=[[1,0,0],[0,1,0],[0,0,1]];
+const L2={L:null,model:null,ready:false,busy:false,lastRun:0,status:'off',ctx:null};
+async function startL2CS(){
+  if(L2.status!=='off')return;
+  try{
+    L2.status='loading';
+    const L=await import(LITERT+'/+esm');
+    if(!(await L.isWebGPUSupported())){L2.status='unavailable (no WebGPU)';return}
+    await L.loadLiteRt(LITERT+'/wasm/');
+    L2.model=await L.loadAndCompile(L2_URL,{accelerator:'webgpu'});L2.L=L;
+    const cv=document.createElement('canvas');cv.width=cv.height=448;L2.ctx=cv.getContext('2d',{willReadFrequently:true});
+    // warm-up: the first run compiles the GPU shaders and takes several seconds
+    const t=new L.Tensor(new Float32Array(3*448*448),[1,3,448,448]),r=await L2.model.run(t),a=Array.isArray(r)?r:Object.values(r);
+    await Promise.all(a.map(x=>x.data()));t.delete();a.forEach(x=>x.delete());
+    L2.ready=true;L2.status='ready';
+  }catch(e){console.warn('L2CS-Net failed to load',e);L2.status='failed'}
+}
+const MEAN=[.485,.456,.406],STD=[.229,.224,.225];
+function runL2CS(L,vw,vh,E){
+  L2.busy=true;L2.lastRun=performance.now();
+  // face box from the landmarks, slightly padded, like the face detector the model was trained with
+  let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const p of L){const x=p.x*vw,y=p.y*vh;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}
+  const side=Math.max(x1-x0,y1-y0)*1.1,cx=(x0+x1)/2,cy=(y0+y1)/2;
+  L2.ctx.fillStyle='#000';L2.ctx.fillRect(0,0,448,448);
+  L2.ctx.drawImage(video,cx-side/2,cy-side/2,side,side,0,0,448,448);
+  const d=L2.ctx.getImageData(0,0,448,448).data,n=448*448,inp=new Float32Array(3*n);
+  for(let i=0;i<n;i++){inp[i]=(d[i*4]/255-MEAN[0])/STD[0];inp[n+i]=(d[i*4+1]/255-MEAN[1])/STD[1];inp[2*n+i]=(d[i*4+2]/255-MEAN[2])/STD[2]}
+  const snap=eye.rawPred?eye.rawPred.slice():null,Es=E.slice(),t=new L2.L.Tensor(inp,[1,3,448,448]);
+  L2.model.run(t).then(async r=>{
+    const a=Array.isArray(r)?r:Object.values(r),[py,pp]=await Promise.all(a.map(x=>x.data()));t.delete();a.forEach(x=>x.delete());
+    const dec=p=>{let s=0,z=0;for(let i=0;i<90;i++){s+=p[i]*i;z+=p[i]}return(s/z*4-180)*Math.PI/180}; // output 0 = yaw, 1 = pitch
+    const s={u:dec(py),v:dec(pp),R:R_I,E:Es};
+    if(eye.l2samples)eye.l2samples.push(s);
+    if(eye.l2geom&&snap){const pl=geomPredict(eye.l2geom,s),o=[pl[0]-snap[0],pl[1]-snap[1]];
+      eye.off=eye.off?[eye.off[0]+(o[0]-eye.off[0])*.4,eye.off[1]+(o[1]-eye.off[1])*.4]:o}
+    L2.busy=false;
+  }).catch(e=>{console.warn(e);t.delete?.();L2.busy=false});
 }
 
 // ---------- AUDIO ----------
@@ -724,6 +791,7 @@ function endGame(win){
 // ---------- START ----------
 async function begin(cam){
   useCam=cam;if(!ac)startAudio();
+  if(cam)startL2CS(); // loads in the background while the face is found
   if(cam&&!landmarker){try{await startTracking()}catch(e){console.error(e);document.getElementById('status').textContent='Eye tracking failed ('+e.message+'). Use "Play without camera".';return}}
   reset();document.getElementById('overlay').style.display='none';
   if(cam&&!eye.model){state='calib';await calibrate()}
@@ -732,6 +800,7 @@ async function begin(cam){
   say(cam?'Find the 4 cold lights. Don\'t blink.':'Hold SPACE to close your eyes',3);
 }
 addEventListener('keydown',async e=>{
+  if(e.code==='KeyG'&&eye.l2geom){eye.fuse=!eye.fuse;say(eye.fuse?'Deep gaze model ON':'Deep gaze model OFF (iris only)',1.5)}
   if(e.code==='KeyC'&&useCam&&landmarker&&state==='play'){state='calib';document.exitPointerLock();await calibrate();state='play';t0+=0}
 });
 document.getElementById('btnEye').onclick=()=>begin(true);
@@ -762,7 +831,7 @@ function loop(){
     tinnGain.gain.setTargetAtTime(Math.max(0,darkV-.2)*.03,ac.currentTime,.2);
     lidV+=((closed?1:0)-lidV)*Math.min(1,dt*18);lid.style.opacity=lidV;
     strainBar.style.width=Math.min(100,darkV*100)+'%';
-    eyesEl.textContent=useCam?(eye.face?(closed?'eyes: CLOSED':'eyes: open')+(eye.err!=null?` · gaze error ~${(eye.err*50).toFixed(0)}%${eye.mode==='3d'?' · head-compensated':''} · C = recalibrate`:''):'no face detected — it can move!'):'eyes: '+(closed?'CLOSED':'open')+' (SPACE)';
+    eyesEl.textContent=useCam?(eye.face?(closed?'eyes: CLOSED':'eyes: open')+(eye.err!=null?` · gaze error ~${(eye.err*50).toFixed(0)}%${eye.mode==='3d'?' · head-compensated':''}${eye.l2geom?` · deep model ${eye.fuse?'ON':'off'} (G)`:L2.status!=='off'?` · deep model ${L2.status}`:''} · C = recalibrate`:''):'no face detected — it can move!'):'eyes: '+(closed?'CLOSED':'open')+' (SPACE)';
     // camera
     shake*=.9;
     camera.position.set(player.x+(Math.random()-.5)*shake,1.65+bob+(Math.random()-.5)*shake,player.z);
