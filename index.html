@@ -1052,24 +1052,72 @@ function grinFaceTex(){
 }
 const grinner=(()=>{
   const g=new THREE.Group(),body=new THREE.Group();g.add(body);body.rotation.x=.16; // stooped, leaning toward you
-  const pale=new THREE.MeshStandardMaterial({color:0x14120f,roughness:.85}); // a near-black silhouette, so the pale face and the smile are what you see
   const mk=(geo,mat,x,y,z,p=body)=>{const o=new THREE.Mesh(geo,mat);o.position.set(x,y,z);o.castShadow=true;p.add(o);return o};
-  const limb=(x,y,len,r0,r1)=>{const piv=new THREE.Group();piv.position.set(x,y,0);body.add(piv);
-    const a=new THREE.Mesh(new THREE.CylinderGeometry(r0,r0*.7,len*.5,6),pale);a.position.y=-len*.25;a.castShadow=true;piv.add(a);
+  // ---- the body, sculpted like the face: lathe-turned shapes pushed in and out, then shaded by their own hollows ----
+  const GB=(x,s)=>Math.exp(-(x*x)/(2*s*s)),nz=v=>Math.sin(v.x*97+1)*Math.sin(v.y*83)*Math.sin(v.z*91+2);
+  const bodyTex=(()=>{const[c,g]=canvas(512);g.fillStyle='#8f877c';g.fillRect(0,0,512,512);
+    for(let i=0;i<14000;i++){const v=90+Math.random()*90|0;g.fillStyle=`rgba(${v},${v-12|0},${v-20|0},.13)`;g.fillRect(Math.random()*512,Math.random()*512,3,3)}
+    g.lineCap='round';for(let i=0;i<70;i++){g.strokeStyle=`rgba(60,55,100,${.12+Math.random()*.15})`;g.lineWidth=1+Math.random()*1.6;
+      let x=Math.random()*512,y=Math.random()*512,a=Math.random()*6.3;g.beginPath();g.moveTo(x,y);for(let j=0;j<26;j++){a+=(Math.random()-.5)*.7;x+=Math.cos(a)*8;y+=Math.sin(a)*8;g.lineTo(x,y)}g.stroke()}
+    for(let i=0;i<30;i++){g.fillStyle=`rgba(50,30,25,${.1+Math.random()*.15})`;g.beginPath();g.ellipse(Math.random()*512,Math.random()*512,4+Math.random()*14,3+Math.random()*8,Math.random()*3,0,7);g.fill()} // blotches
+    return tex(c,true,[2,3])})();
+  const skinB=new THREE.MeshStandardMaterial({map:bodyTex,bumpMap:bodyTex,bumpScale:1.6,color:0x34302c,roughness:.62,vertexColors:true});
+  const nailMat=new THREE.MeshStandardMaterial({color:0x1c1a14,roughness:.35});
+  // push each vertex out from the shape's own axis by fn(angle, height, radius, v); deeper = darker
+  const sculpt=(geo,fn,aoK=24)=>{const P=geo.attributes.position,v=new THREE.Vector3(),AO=new Float32Array(P.count*3);
+    for(let i=0;i<P.count;i++){v.fromBufferAttribute(P,i);const r=Math.hypot(v.x,v.z);let d=0;
+      if(r>1e-4){d=fn(Math.atan2(v.x,v.z),v.y,r,v);const k=Math.max(.05,(r+d)/r);v.x*=k;v.z*=k;P.setXYZ(i,v.x,v.y,v.z)}
+      const ao=Math.max(.12,Math.min(1.1,1+d*aoK));AO[i*3]=ao;AO[i*3+1]=ao*.97;AO[i*3+2]=ao*.95}
+    geo.setAttribute('color',new THREE.BufferAttribute(AO,3));geo.computeVertexNormals();return geo};
+  const lathe=(pts,segs,rad)=>new THREE.LatheGeometry(new THREE.SplineCurve(pts.map(([x,y])=>new THREE.Vector2(x,y))).getPoints(segs),rad);
+  // torso: a starved ribcage over a belly that caves in, a spine you can count, shoulder blades and hip bones
+  const torsoGeo=lathe([[0,-.5],[.05,-.495],[.078,-.45],[.074,-.37],[.07,-.27],[.075,-.17],[.112,-.04],[.13,.1],[.128,.25],[.118,.37],[.135,.44],[.1,.49],[.045,.51],[0,.515]],150,56);
+  torsoGeo.scale(1,1,.74);
+  sculpt(torsoGeo,(a,y,r,v)=>{const c=Math.cos(a),A=Math.abs(a),front=Math.max(0,c),back=Math.max(0,-c);let d=0;
+    for(let k=0;k<8;k++){const yr=.37-k*.058-.055*(c+1)/2;d+=.0085*GB(y-yr,.0085)*(1-.55*back)*(1-k*.04)*(y>-.12?1:0)} // ribs, sloping down toward the front
+    d-=.003*(y>-.1&&y<.4?1:0)*front;
+    d+=.007*GB(a,.1)*GB(y-.22,.12);                                              // breastbone
+    d-=.04*GB(y+.18,.085)*front**1.4;                                            // belly sucked in under the ribs
+    d+=.011*GB(Math.sin(a)*1.0,.6)*GB(y+.1,.02)*front;                           // edge of the ribcage
+    d+=.011*GB(A-Math.PI,.13)*(.55+.45*Math.sin(y*95));                          // knuckled spine
+    d-=.007*GB(A-(Math.PI-.38),.12)*back;                                        // grooves either side of it
+    d+=.018*GB(A-2.3,.26)*GB(y-.3,.065);                                         // shoulder blades
+    d+=.011*GB(y-(.445-.05*Math.abs(Math.sin(a))),.011)*front;                   // collarbones
+    d-=.01*GB(y-(.415-.05*Math.abs(Math.sin(a))),.012)*front;                    // hollows under them
+    d+=.015*GB(A-.95,.24)*GB(y+.42,.03);                                         // jutting hip bones
+    return d+.0022*nz(v)},20);
+  const torso=new THREE.Mesh(torsoGeo,skinB);torso.position.y=2.05;torso.castShadow=true;body.add(torso);
+  // a bone: knobbly at the joints, wasted thin between, with a tendon down the front
+  const bone=(L,r0,r1,kTop,kBot)=>sculpt(lathe([[0,.004],[r0*.9,0],[r0*kTop,-.05*L],[r0*.95,-.16*L],[(r0+r1)*.39,-.5*L],[r1*1.02,-.84*L],[r1*kBot,-.95*L],[r1*.8,-L],[0,-L-.004]],60,14),
+    (a,y,r,v)=>r*(.16*GB(a,.35)*GB(y/L+.5,.22)-.08*GB(Math.abs(a)-Math.PI/2,.3)*GB(y/L+.5,.25))+.0015*nz(v),30);
+  const seg=(parent,L,r0,r1,kTop,kBot,y=0)=>{const m=new THREE.Mesh(bone(L,r0,r1,kTop,kBot),skinB);m.position.y=y;m.castShadow=true;parent.add(m);return m};
+  const curls=[]; // finger joints, so the hands can twitch
+  const limb=(x,y,len,r0,r1,isArm)=>{const piv=new THREE.Group();piv.position.set(x,y,0);body.add(piv);
+    seg(piv,len*.5,r0,r0*.75,1.25,1.45);
     const k=new THREE.Group();k.position.y=-len*.5;piv.add(k);
-    const b=new THREE.Mesh(new THREE.CylinderGeometry(r0*.65,r1,len*.5,6),pale);b.position.y=-len*.25;b.castShadow=true;k.add(b);
-    const j=new THREE.Mesh(new THREE.SphereGeometry(r0*.95,6,6),pale);k.add(j); // knobbly joints
+    seg(k,len*.5,r0*.8,r1,1.55,1.4);
+    const end=new THREE.Group();end.position.y=-len*.5;k.add(end);
+    if(isArm){ // a long narrow hand; five fingers of three joints each, nails like black thorns
+      seg(end,.1,r1*1.2,.02,1.1,1.2);
+      for(let f=0;f<5;f++){const thumb=f===0;let p=new THREE.Group();p.position.set((f-2)*.011*(thumb?1.6:1),thumb?-.04:-.1,thumb?.012:0);p.rotation.set(thumb?-.5:-.1,0,(f-2)*.09);end.add(p);
+        const lens=thumb?[.07,.06,.05]:[.15,.12,.09].map(l=>l*(f===2?1.1:f===4?.8:1));
+        lens.forEach((l,j)=>{seg(p,l,.0075-j*.0013,.0062-j*.0013,1.35,1.25);
+          if(j===2){const n=new THREE.Mesh(new THREE.ConeGeometry(.0045,.035,5),nailMat);n.rotation.x=Math.PI;n.position.y=-l-.012;p.add(n)}
+          else{const q=new THREE.Group();q.position.y=-l;q.rotation.x=-.25;p.add(q);curls.push(q);p=q}})}
+    }else{ // a long bony foot with splayed toes
+      const ft=new THREE.Group();ft.rotation.x=-Math.PI/2-.1;end.add(ft);seg(ft,.26,.032,.018,1.25,1.15);
+      for(let t=0;t<4;t++){const tg=new THREE.Group();tg.position.set((t-1.5)*.014,-.25,0);tg.rotation.set(.5,0,(t-1.5)*.15);ft.add(tg);seg(tg,.07-t*.008,.007,.005,1.2,1.2);
+        const n=new THREE.Mesh(new THREE.ConeGeometry(.004,.02,5),nailMat);n.rotation.x=Math.PI;n.position.y=-.07+t*.008-.008;tg.add(n)}
+    }
     piv.userData.knee=k;return piv};
-  mk(new THREE.CylinderGeometry(.13,.09,.95,8),pale,0,2.05,0);                       // torso, starved thin
-  for(let i=0;i<7;i++){const rib=mk(new THREE.TorusGeometry(.125-i*.004,.011,4,14,Math.PI),pale,0,2.4-i*.09,0);rib.rotation.set(0,0,Math.PI)} // ribs
-  mk(new THREE.SphereGeometry(.1,8,8),pale,0,1.56,0);                                 // pelvis
-  const legL=limb(-.07,1.56,1.56,.042,.02),legR=limb(.07,1.56,1.56,.042,.02);
-  const armL=limb(-.2,2.5,1.75,.032,.016),armR=limb(.2,2.5,1.75,.032,.016);
-  for(const arm of[armL,armR])for(let f=0;f<5;f++){const fg=new THREE.Mesh(new THREE.CylinderGeometry(.008,.003,.32,4),pale);
-    fg.position.set((f-2)*.018,-.875-.16,0);fg.rotation.z=(f-2)*.12;arm.userData.knee.add(fg)}
+  const legL=limb(-.075,1.56,1.56,.045,.022,false),legR=limb(.075,1.56,1.56,.045,.022,false);
+  const armL=limb(-.2,2.48,1.75,.034,.018,true),armR=limb(.2,2.48,1.75,.034,.018,true);
   armL.rotation.set(.25,0,-.1);armR.rotation.set(.15,0,.1);armL.userData.knee.rotation.x=-.35;armR.userData.knee.rotation.x=-.2; // arms hang forward, bent
   const hg=new THREE.Group();hg.position.set(0,2.55,0);body.add(hg);
-  mk(new THREE.CylinderGeometry(.03,.045,.32,6),pale,0,.14,0,hg);                    // long neck
+  // a long neck: two tendons standing out at the front, vertebrae down the back
+  const neckGeo=sculpt(lathe([[0,.43],[.03,.42],[.032,.3],[.036,.12],[.05,0],[.07,-.06],[0,-.07]],70,24),(a,y,r,v)=>{const A=Math.abs(a);
+    return .009*GB(A-.55,.17)*(y>0?1:0)-.006*GB(a,.25)+.009*GB(A-Math.PI,.2)*(.5+.5*Math.sin(y*70))+.0012*nz(v)},30);
+  const neck=new THREE.Mesh(neckGeo,skinB);neck.castShadow=true;hg.add(neck);
   const hc=new THREE.Group();hc.position.y=.62;hc.scale.setScalar(1.4);hg.add(hc);  // head centre (the whole face is scaled up so the smile reads from a distance)
   // the smile: a crescent from ear to ear. The corners climb almost to the eyes; the middle hangs open.
   const U=a=>(a/1.15)**2,lipY=a=>-.09+.11*U(a),lowY=a=>lipY(a)-.05*(1-U(a));
@@ -1155,7 +1203,7 @@ const grinner=(()=>{
     const e=mk(new THREE.SphereGeometry(.024,20,16),eyeMatW,p.x,p.y,p.z,hc);e.rotation.y=s*-.12;
   }
   scene.add(g);
-  return{g,body,hg,hc,head,upperJaw,lowerJaw,setCav,limbs:[legL,legR,armL,armR],x:0,z:0,vx:0,vz:1,open:0,acc:0,teleT:0,unseenT:9,on:false,snd:null};
+  return{g,body,hg,hc,head,upperJaw,lowerJaw,setCav,limbs:[legL,legR,armL,armR],curls,x:0,z:0,vx:0,vz:1,open:0,acc:0,teleT:0,unseenT:9,on:false,snd:null};
 })();
 function setGrin(gr,open){gr.open=open;gr.lowerJaw.position.y=-open;gr.upperJaw.position.y=open*.25;gr.setCav(open)}
 function resetGrinner(){const gr=grinner,c=randCell(8);gr.x=c[0]*CELL;gr.z=c[1]*CELL;gr.teleT=0;gr.unseenT=9;gr.acc=0;
@@ -1173,6 +1221,7 @@ function updateGrinner(dt,now,closed){
     gr.acc+=dt;if(gr.acc>.075){chase(gr,6.8,gr.acc,player.x,player.z);gr.acc=0;
       gr.hg.rotation.z=(Math.random()-.5)*.9;gr.hg.rotation.x=(Math.random()-.5)*.3;
       gr.limbs.forEach((l,i)=>{l.rotation.x=(Math.random()-.5)*(i<2?.9:1.4);l.userData.knee.rotation.x=Math.random()*(i<2?-.8:.8)});
+      gr.curls.forEach(q=>q.rotation.x=-.1-Math.random()*.9); // fingers clench and splay
       sfx.chatter(new THREE.Vector3(gr.x,2.9,gr.z))}
     setGrin(gr,.012+.11*Math.max(0,1-d/9)); // the closer it gets, the wider it opens
   }else{
