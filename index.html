@@ -613,7 +613,7 @@ function updateEyes(){
   if(eye.samples)eye.samples.push({f,g,blink,raw:{L:res.faceLandmarks[0],M:M?Array.from(M):null,vw,vh}});
   eye.blink=blink;
   eye.closed=blink>Math.max(0.4,eye.bb+0.25);
-  if(L2.ready&&!L2.busy&&!eye.closed&&performance.now()-L2.lastRun>L2_INTERVAL)runL2CS(res.faceLandmarks[0],vw,vh,g.E);
+  if(!eye.closed&&l2Due())runL2CS(res.faceLandmarks[0],vw,vh,g.E);
   if(!eye.closed&&eye.model){ // gaze freezes while blinking
     let [px,py]=eye.mode==='3d'?geomPredict(eye.geom,g):predict(eye.model,f);
     eye.rawPred=[px,py];
@@ -631,44 +631,65 @@ function updateEyes(){
 // Input: the face cropped to 448×448, ImageNet-normalised, NCHW. Output: yaw and pitch as softmax over 90 bins of 4°.
 const L2_URL='https://huggingface.co/litert-community/L2CS-Gaze360-LiteRT/resolve/main/gaze_fp16.tflite';
 const LITERT='https://cdn.jsdelivr.net/npm/@litertjs/core@2.6.0';
-const L2_INTERVAL=200; // ms between runs: about 5 a second, leaving the GPU free for the game
+// The GPU is fast (~160 ms a run) but each run stalls the game's frames, so it's used only during calibration,
+// when the game isn't running. During play the model runs on the CPU in a background worker (~1.5 s a run): slower,
+// but it never blocks the game. It only corrects slow drift anyway; the iris tracker handles movement.
+const L2_GPU_INTERVAL=150;
 const R_I=[[1,0,0],[0,1,0],[0,0,1]];
-const L2={L:null,model:null,ready:false,busy:false,lastRun:0,status:'off',ctx:null};
+const L2={L:null,model:null,ready:false,busy:false,lastRun:0,status:'off',ctx:null,worker:null,workerReady:false,next:1,pending:new Map()};
+function startL2Worker(){
+  try{
+    L2.worker=new Worker('l2cs-worker.js');
+    L2.worker.onmessage=e=>{const m=e.data;
+      if(m.type==='ready'){L2.workerReady=true;if(!L2.ready)L2.status='ready (CPU)'}
+      else if(m.type==='out'){const job=L2.pending.get(m.id);L2.pending.delete(m.id);L2.busy=false;if(job)handleL2(m.y,m.p,job)}
+      else if(m.type==='error'){console.warn('L2CS worker',m.msg);L2.busy=false;if(m.id==null)L2.status=L2.ready?L2.status:'failed'}};
+    L2.worker.postMessage({type:'init',litert:LITERT,model:L2_URL});
+  }catch(e){console.warn('L2CS worker failed',e)}
+}
 async function startL2CS(){
   if(L2.status!=='off')return;
+  L2.status='loading';startL2Worker(); // CPU copy for gameplay loads in parallel
   try{
-    L2.status='loading';
     const L=await import(LITERT+'/+esm');
-    if(!(await L.isWebGPUSupported())){L2.status='unavailable (no WebGPU)';return}
+    if(!(await L.isWebGPUSupported()))return;
     await L.loadLiteRt(LITERT+'/wasm/');
     L2.model=await L.loadAndCompile(L2_URL,{accelerator:'webgpu'});L2.L=L;
-    const cv=document.createElement('canvas');cv.width=cv.height=448;L2.ctx=cv.getContext('2d',{willReadFrequently:true});
     // warm-up: the first run compiles the GPU shaders and takes several seconds
     const t=new L.Tensor(new Float32Array(3*448*448),[1,3,448,448]),r=await L2.model.run(t),a=Array.isArray(r)?r:Object.values(r);
     await Promise.all(a.map(x=>x.data()));t.delete();a.forEach(x=>x.delete());
     L2.ready=true;L2.status='ready';
-  }catch(e){console.warn('L2CS-Net failed to load',e);L2.status='failed'}
+  }catch(e){console.warn('L2CS-Net (GPU) failed to load',e)}
 }
 const MEAN=[.485,.456,.406],STD=[.229,.224,.225];
+function l2Due(){ // GPU while calibrating, background CPU worker while playing
+  if(L2.busy)return false;
+  if(state==='calib'&&L2.ready)return performance.now()-L2.lastRun>L2_GPU_INTERVAL;
+  return L2.workerReady; // no WebGPU: the CPU worker is used for calibration too
+}
+function handleL2(py,pp,job){
+  const dec=p=>{let s=0,z=0;for(let i=0;i<90;i++){s+=p[i]*i;z+=p[i]}return(s/z*4-180)*Math.PI/180}; // output 0 = yaw, 1 = pitch
+  const s={u:dec(py),v:dec(pp),R:R_I,E:job.Es};
+  if(eye.l2samples&&job.calib)eye.l2samples.push(s);
+  if(eye.l2geom&&job.snap){const pl=geomPredict(eye.l2geom,s),o=[pl[0]-job.snap[0],pl[1]-job.snap[1]];
+    eye.off=eye.off?[eye.off[0]+(o[0]-eye.off[0])*.5,eye.off[1]+(o[1]-eye.off[1])*.5]:o}
+}
 function runL2CS(L,vw,vh,E){
   L2.busy=true;L2.lastRun=performance.now();
   // face box from the landmarks, slightly padded, like the face detector the model was trained with
   let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const p of L){const x=p.x*vw,y=p.y*vh;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}
   const side=Math.max(x1-x0,y1-y0)*1.1,cx=(x0+x1)/2,cy=(y0+y1)/2;
+  if(!L2.ctx){const cv=document.createElement('canvas');cv.width=cv.height=448;L2.ctx=cv.getContext('2d',{willReadFrequently:true})}
   L2.ctx.fillStyle='#000';L2.ctx.fillRect(0,0,448,448);
   L2.ctx.drawImage(video,cx-side/2,cy-side/2,side,side,0,0,448,448);
   const d=L2.ctx.getImageData(0,0,448,448).data,n=448*448,inp=new Float32Array(3*n);
   for(let i=0;i<n;i++){inp[i]=(d[i*4]/255-MEAN[0])/STD[0];inp[n+i]=(d[i*4+1]/255-MEAN[1])/STD[1];inp[2*n+i]=(d[i*4+2]/255-MEAN[2])/STD[2]}
-  const snap=eye.rawPred?eye.rawPred.slice():null,Es=E.slice(),t=new L2.L.Tensor(inp,[1,3,448,448]);
-  L2.model.run(t).then(async r=>{
-    const a=Array.isArray(r)?r:Object.values(r),[py,pp]=await Promise.all(a.map(x=>x.data()));t.delete();a.forEach(x=>x.delete());
-    const dec=p=>{let s=0,z=0;for(let i=0;i<90;i++){s+=p[i]*i;z+=p[i]}return(s/z*4-180)*Math.PI/180}; // output 0 = yaw, 1 = pitch
-    const s={u:dec(py),v:dec(pp),R:R_I,E:Es};
-    if(eye.l2samples)eye.l2samples.push(s);
-    if(eye.l2geom&&snap){const pl=geomPredict(eye.l2geom,s),o=[pl[0]-snap[0],pl[1]-snap[1]];
-      eye.off=eye.off?[eye.off[0]+(o[0]-eye.off[0])*.4,eye.off[1]+(o[1]-eye.off[1])*.4]:o}
-    L2.busy=false;
-  }).catch(e=>{console.warn(e);t.delete?.();L2.busy=false});
+  const job={snap:eye.rawPred?eye.rawPred.slice():null,Es:E.slice(),calib:state==='calib'};
+  if(state==='calib'&&L2.ready){
+    const t=new L2.L.Tensor(inp,[1,3,448,448]);
+    L2.model.run(t).then(async r=>{const a=Array.isArray(r)?r:Object.values(r),[py,pp]=await Promise.all(a.map(x=>x.data()));
+      t.delete();a.forEach(x=>x.delete());L2.busy=false;handleL2(py,pp,job)}).catch(e=>{console.warn(e);L2.busy=false});
+  }else{const id=L2.next++;L2.pending.set(id,job);L2.worker.postMessage({type:'run',id,inp},[inp.buffer])}
 }
 
 // ---------- AUDIO ----------
