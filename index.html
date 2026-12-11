@@ -1109,7 +1109,7 @@ function loop(){
   }
   if(msgT>0){msgT-=dt;if(msgT<=0)msgEl.style.opacity=0}
   updateLamps(now);updateDust(now,dt);
-  if(ac)updateListener();
+  if(ac){updateListener();if(state!=='play')tinnGain.gain.setTargetAtTime(0,ac.currentTime,.1)} // the strain ringing only plays while you're playing
   lens.uniforms.uTime.value=now;lens.uniforms.uDark.value=state==='play'?Math.max(darkV,blindK):0;
   composer.render();
 }
