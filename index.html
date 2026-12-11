@@ -1071,39 +1071,89 @@ const grinner=(()=>{
   const hg=new THREE.Group();hg.position.set(0,2.55,0);body.add(hg);
   mk(new THREE.CylinderGeometry(.03,.045,.32,6),pale,0,.14,0,hg);                    // long neck
   const hc=new THREE.Group();hc.position.y=.62;hc.scale.setScalar(1.4);hg.add(hc);  // head centre (the whole face is scaled up so the smile reads from a distance)
-  const head=mk(new THREE.SphereGeometry(.2,48,32),new THREE.MeshStandardMaterial({map:grinFaceTex(),color:0x4c4844,roughness:.55}),0,0,0,hc);head.scale.set(.9,1.35,1);
   // the smile: a crescent from ear to ear. The corners climb almost to the eyes; the middle hangs open.
   const U=a=>(a/1.15)**2,lipY=a=>-.09+.11*U(a),lowY=a=>lipY(a)-.05*(1-U(a));
   const onHead=(a,dy,out=1)=>{const s=Math.sqrt(Math.max(0,1-(dy/.27)**2));return new THREE.Vector3(Math.sin(a)*.18*s*out,dy,Math.cos(a)*.2*s*out)};
   const curve=f=>new THREE.CatmullRomCurve3(Array.from({length:25},(_,i)=>{const a=-1.18+2.36*i/24;return onHead(a,f(a))}));
-  // black inside of the mouth: a ribbon between the upper and lower lip, rebuilt as the jaw opens
+  // ---- the head, sculpted: a dense sphere pushed in and out to carve a face into it ----
+  const G=(x,s)=>Math.exp(-(x*x)/(2*s*s)),sg=x=>1/(1+Math.exp(-x));
+  const hgeo=new THREE.SphereGeometry(.2,160,120);hgeo.scale(.9,1.35,1);
+  {const P=hgeo.attributes.position,v=new THREE.Vector3(),AO=new Float32Array(P.count*3);
+   for(let i=0;i<P.count;i++){v.fromBufferAttribute(P,i);
+    const a=Math.atan2(v.x,v.z),A=Math.abs(a),y=v.y,w=a*.19;let d=0;  // w: roughly metres across the face
+    for(const s of[-1,1]){const ws=(a-s*.33)*.19;
+      d-=.034*G(ws,.032)*G(y-.075,.032);                                  // deep eye sockets
+      d+=.006*G(Math.hypot(ws,(y-.075)*.9)-.04,.006);                     // a hard rim around each socket
+      d+=.017*G((a-s*.56)*.19,.028)*G(y-.025,.022);                       // sharp, high cheekbones
+      d-=.024*G((a-s*.62)*.19,.034)*G(y+.1,.04);                          // hollow cheeks under them
+      d-=.014*G((a-s*1.15)*.19,.04)*G(y-.11,.05);                         // sunken temples
+      d-=.016*G((a-s*.06)*.19,.0055)*G(y+.008,.013);                      // no nose, just two slits
+      // folds pulled up from the corners of the smile toward the eyes
+      const u=(1.17-s*a)/.6;if(u>-.1&&u<1.1){const yc=.025+.06*u-.025*u*u;d-=.007*G(y-yc,.005)*sg((u+.05)*40)*sg((1.05-u)*40);d+=.004*G(y-yc-.008,.005)*sg(u*40)*sg((1-u)*40)}
+      for(let k=0;k<4;k++){const yc=.11+k*.012;d-=.0025*G(y-yc,.0025)*G((a-s*.62)*.19,.03)} // crow's feet
+    }
+    d+=.013*G(y-.13,.017)*G(w,.1);                                        // heavy brow ridge
+    d-=.006*G(y-.17,.012)*G(w,.08);                                       // furrowed forehead
+    for(let k=0;k<3;k++)d-=.002*G(y-(.19+k*.018),.003)*G(w,.09);
+    d+=.006*G(w,.012)*G(y-.03,.03);                                       // a ridge where a nose should be
+    d+=.016*G(w,.035)*G(y+.25,.03);                                       // long pointed chin
+    if(A<1.25){const top=lipY(Math.min(A,1.15)),bot=lowY(Math.min(A,1.15)),edge=sg((1.16-A)*60),t=U(Math.min(A,1.15));
+      d-=.05*sg((top-y)*500)*sg((y-bot)*500)*edge;                        // the mouth is cut deep into the head
+      d+=.009*G(y-(top+.009),.0055)*edge*(1-.4*t);                        // thin, stretched upper lip
+      d+=.011*G(y-(bot-.01),.0065)*edge*(1-.4*t);                         // swollen lower lip
+      for(let k=0;k<14;k++){const ak=-1.05+k*.16;d-=.003*G((a-ak)*.19,.0018)*G(y-(top+.009),.008)*edge} // cracks in the lips
+    }
+    d+=.0035*Math.sin(v.x*95)*Math.sin(v.y*71+1)*Math.sin(v.z*83+2)+.0015*Math.sin(v.x*260+v.y*190)*Math.sin(v.z*230); // lumpy skin
+    const len=v.length();v.multiplyScalar((len+d)/len);P.setXYZ(i,v.x,v.y,v.z);
+    const ao=Math.max(.04,Math.min(1.08,1+d*26));AO[i*3]=ao;AO[i*3+1]=ao*.97;AO[i*3+2]=ao*.95} // baked shadow: the deeper a hollow, the darker
+   hgeo.setAttribute('color',new THREE.BufferAttribute(AO,3));hgeo.computeVertexNormals()}
+  const faceTex=grinFaceTex();
+  const head=mk(hgeo,new THREE.MeshStandardMaterial({map:faceTex,bumpMap:faceTex,bumpScale:1.2,color:0x4a4541,roughness:.48,vertexColors:true}),0,0,0,hc);
+  // black inside of the mouth: a ribbon between the lips, deep in the head, rebuilt as the jaw opens
   const NC=40,cavGeo=new THREE.BufferGeometry(),cavPos=new Float32Array((NC+1)*2*3),idx=[];
   for(let i=0;i<NC;i++){const q=i*2;idx.push(q,q+1,q+2,q+1,q+3,q+2)}
   cavGeo.setIndex(idx);cavGeo.setAttribute('position',new THREE.BufferAttribute(cavPos,3));
   const cav=new THREE.Mesh(cavGeo,new THREE.MeshBasicMaterial({color:0x000000,side:THREE.DoubleSide}));cav.frustumCulled=false;hc.add(cav);
-  const gumMat=new THREE.MeshStandardMaterial({color:0x4a0a0c,roughness:.15,emissive:0x0a0000});
-  const toothGeo=new THREE.ConeGeometry(.016,.06,5);toothGeo.translate(0,.03,0);
-  const toothMat=new THREE.MeshStandardMaterial({color:0x5e594f,roughness:.62,emissive:0x060504}); // dull, so the flashlight doesn't flare off them // a faint sheen you can catch in the dark
+  const gumMat=new THREE.MeshStandardMaterial({color:0x4a0a0c,roughness:.4,emissive:0x0a0000});
+  // teeth: a lathe-turned shape (narrow root, fat crown, sharp point), squashed and bent differently each time
+  const toothGeo=new THREE.LatheGeometry([[0,0],[.008,0],[.012,.012],[.013,.026],[.009,.044],[.003,.058],[0,.062]].map(([x,y])=>new THREE.Vector2(x,y)),7);
+  const toothMat=new THREE.MeshStandardMaterial({color:0x37332c,roughness:.7,emissive:0x040302}); // dull, so the flashlight doesn't flare off them
   const jaw=upper=>{const j=new THREE.Group();hc.add(j);
     const yf=upper?a=>lipY(a)+.006:a=>lowY(a)-.006;
-    j.add(new THREE.Mesh(new THREE.TubeGeometry(curve(yf),60,.011,6),gumMat));
-    const N=27,rows=[[1.02,0],[.985,.5],[.95,.25]],im=new THREE.InstancedMesh(toothGeo,toothMat,N*rows.length);
+    j.add(new THREE.Mesh(new THREE.TubeGeometry(curve(yf),80,.011,8),gumMat));
+    // five rows, each further back and smaller, like a shark's: you see more of them as it opens
+    const N=27,rows=[[1.0,0,1],[.965,.5,.85],[.93,.25,.7],[.89,.75,.55],[.85,.4,.45]],im=new THREE.InstancedMesh(toothGeo,toothMat,N*rows.length);
     const o=new THREE.Object3D(),col=new THREE.Color();let k=0;
-    for(const[out,shift]of rows)for(let i=0;i<N;i++){const a=-1.12+2.24*(i+shift)/(N-1);if(a>1.12)continue;
+    for(const[out,shift,rs]of rows)for(let i=0;i<N;i++){const a=-1.12+2.24*(i+shift)/(N-1);if(a>1.12)continue;
       o.position.copy(onHead(a,yf(a),out));
-      const fang=i%6===2,sz=(fang?1.7:.55+Math.random()*.7)*(out<.97?.7:1)*(1-.35*U(a)); // smaller toward the corners
-      o.rotation.set((upper?Math.PI:0)+(Math.random()-.5)*.45,a,(Math.random()-.5)*.45);o.scale.set(sz,sz*(1+Math.random()*.5),sz);
+      const fang=out===1&&i%6===2,sz=(fang?1.7:.55+Math.random()*.7)*rs*(1-.35*U(a));
+      o.rotation.set((upper?Math.PI:0)+(Math.random()-.5)*.5+(upper?-1:1)*.25*(1-out)*8,a,(Math.random()-.5)*.5); // inner rows rake backward
+      o.scale.set(sz*(.6+Math.random()*.6),sz*(1+Math.random()*.6),sz*(.6+Math.random()*.4));
       o.updateMatrix();im.setMatrixAt(k,o.matrix);
-      col.setRGB(.9+Math.random()*.1,.82+Math.random()*.1,.6+Math.random()*.2);if(Math.random()<.18)col.multiplyScalar(.55); // stained, rotten, uneven
+      col.setRGB(.9+Math.random()*.1,.82+Math.random()*.1,.6+Math.random()*.2);if(Math.random()<.2)col.multiplyScalar(.5); // stained, rotten, uneven
       im.setColorAt(k++,col)}
     im.count=k;im.castShadow=true;j.add(im);return j};
   const upperJaw=jaw(true),lowerJaw=jaw(false);
-  const setCav=open=>{for(let i=0;i<=NC;i++){const a=-1.15+2.3*i/NC,t=onHead(a,lipY(a)+open*.25,.975),b=onHead(a,lowY(a)-open*(1-.6*U(a)),.975);
-    cavPos.set([t.x,t.y,t.z,b.x,b.y,b.z],i*6)}cavGeo.attributes.position.needsUpdate=true};
-  // tiny pinprick eyes, deep in the sockets
-  for(const s of[-1,1]){const p=onHead(s*.33,.075,.985);
-    mk(new THREE.SphereGeometry(.012,8,8),new THREE.MeshBasicMaterial({color:0x000000}),p.x,p.y,p.z,hc);
-    mk(new THREE.SphereGeometry(.0045,6,6),new THREE.MeshBasicMaterial({color:0xfff6e8}),p.x*1.02,p.y,p.z+.011,hc)}
+  // a long dark tongue lying in the lower jaw
+  const tongue=new THREE.Mesh(new THREE.SphereGeometry(.05,16,10),new THREE.MeshStandardMaterial({color:0x3a0608,roughness:.45}));
+  tongue.scale.set(1.5,.25,1.1);tongue.position.copy(onHead(0,lowY(0)+.004,.72));lowerJaw.add(tongue);
+  // strings of saliva that stretch between the jaws
+  const droolMat=new THREE.MeshStandardMaterial({color:0x8a8478,roughness:.4,transparent:true,opacity:.35});
+  const drool=[-.75,-.35,.05,.4,.8].map(a=>{const m=new THREE.Mesh(new THREE.CylinderGeometry(.0016,.0016,1,4),droolMat);hc.add(m);return{a,m}});
+  const setCav=open=>{for(let i=0;i<=NC;i++){const a=-1.15+2.3*i/NC,t=onHead(a,lipY(a)+open*.25,.88),b=onHead(a,lowY(a)-open*(1-.6*U(a)),.88);
+      cavPos.set([t.x,t.y,t.z,b.x,b.y,b.z],i*6)}cavGeo.attributes.position.needsUpdate=true;
+    for(const{a,m}of drool){const t=onHead(a,lipY(a)+.006+open*.25,.97),b=onHead(a,lowY(a)-.006-open,.97);
+      m.position.copy(t).add(b).multiplyScalar(.5);m.scale.y=t.distanceTo(b);m.visible=open>.02}};
+  // eyes: small wet bloodshot eyeballs sunk deep in the sockets, pupils shrunk to pinpricks
+  const eyeTex=(()=>{const[c,g]=canvas(256);g.fillStyle='#c9bfa0';g.fillRect(0,0,256,256);
+    for(let i=0;i<40;i++){g.strokeStyle=`rgba(150,20,20,${.3+Math.random()*.4})`;g.lineWidth=.6+Math.random();let x=Math.random()*256,y=Math.random()*256;g.beginPath();g.moveTo(x,y);
+      for(let j=0;j<8;j++){x+=(64-x)*.12+(Math.random()-.5)*14;y+=(128-y)*.12+(Math.random()-.5)*14;g.lineTo(x,y)}g.stroke()}
+    const gr=g.createRadialGradient(64,128,0,64,128,26);gr.addColorStop(0,'#000');gr.addColorStop(.12,'#000');gr.addColorStop(.2,'#3a3520');gr.addColorStop(.8,'#1b1a10');gr.addColorStop(1,'rgba(30,28,18,0)');
+    g.fillStyle=gr;g.beginPath();g.arc(64,128,26,0,7);g.fill();return tex(c,true)})();
+  const eyeMatW=new THREE.MeshStandardMaterial({map:eyeTex,color:0x3a3530,roughness:.35});
+  for(const s of[-1,1]){const p=onHead(s*.33,.075,.86);
+    const e=mk(new THREE.SphereGeometry(.024,20,16),eyeMatW,p.x,p.y,p.z,hc);e.rotation.y=s*-.12;
+  }
   scene.add(g);
   return{g,body,hg,hc,head,upperJaw,lowerJaw,setCav,limbs:[legL,legR,armL,armR],x:0,z:0,vx:0,vz:1,open:0,acc:0,teleT:0,unseenT:9,on:false,snd:null};
 })();
