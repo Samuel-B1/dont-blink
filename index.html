@@ -31,7 +31,7 @@ button:hover{background:#400}
 <div id="overlay">
   <h1>DON'T BLINK</h1>
   <p>It only moves when you aren't looking at it.<br>Your <b>eyes</b> aim the flashlight. When you <b>blink</b>, it rushes you.<br>
-  The longer you keep your eyes open, the darker the world gets, until you choose to blink.<br>It can climb up to the ceiling, so look up. Collect the <span style="color:#6cf">4 cold lights</span>, then find the exit.<br>It isn't the only thing down here. Listen for footsteps, and don't stand still near the walls.</p>
+  The longer you keep your eyes open, the darker the world gets, until you choose to blink.<br>It can climb up to the ceiling, so look up. Collect the <span style="color:#6cf">4 cold lights</span>, then find the exit.<br>It isn't the only thing down here. Listen for footsteps, don't stand still near the walls, and never stare at anything that smiles.<br>Every night is a new maze, and every escape leads to a worse night.</p>
   <p style="font-size:14px;color:#888">WASD move · mouse look (click to lock) · webcam tracks your gaze and blinks<br>No webcam? Hold SPACE to close your eyes; the flashlight follows the mouse centre.<br>Your map is in the bottom-left corner and only shows where you've been. Look at it (or hold Q) to read it, but your light goes with your eyes.</p>
   <div><button id="btnEye">Play with eye tracking</button><button id="btnNo">Play without camera</button></div>
   <div id="status"></div>
@@ -165,7 +165,7 @@ const floorMat=new THREE.MeshStandardMaterial({map:FT.map,bumpMap:FT.bump,bumpSc
 
 // walls (instanced)
 const wallCount=MAP.join('').split('#').length-1;
-const walls=new THREE.InstancedMesh(new THREE.BoxGeometry(CELL,H,CELL),wallMat,wallCount);
+const walls=new THREE.InstancedMesh(new THREE.BoxGeometry(CELL,H,CELL),wallMat,R*C); // room for any maze; .count says how many are used
 let wi=0;const m4=new THREE.Matrix4();
 let start=[1,1],monStart=[9,9],exitCell=[13,13];const keyCells=[];
 for(let r=0;r<R;r++)for(let c=0;c<C;c++){
@@ -173,7 +173,7 @@ for(let r=0;r<R;r++)for(let c=0;c<C;c++){
   if(ch==='#'){m4.makeTranslation(c*CELL,H/2,r*CELL);walls.setMatrixAt(wi++,m4)}
   if(ch==='P')start=[c,r];if(ch==='M')monStart=[c,r];if(ch==='E')exitCell=[c,r];if(ch==='K')keyCells.push([c,r]);
 }
-walls.castShadow=walls.receiveShadow=true;scene.add(walls);
+walls.count=wi;walls.castShadow=walls.receiveShadow=true;scene.add(walls);
 const floor=new THREE.Mesh(new THREE.PlaneGeometry(C*CELL,R*CELL),floorMat);floor.rotation.x=-Math.PI/2;floor.position.set((C-1)*CELL/2,0,(R-1)*CELL/2);floor.receiveShadow=true;scene.add(floor);
 const ceil=new THREE.Mesh(new THREE.PlaneGeometry(C*CELL,R*CELL),new THREE.MeshStandardMaterial({map:CT.map,roughness:1}));ceil.rotation.x=Math.PI/2;ceil.position.set(floor.position.x,H,floor.position.z);ceil.receiveShadow=true;scene.add(ceil);
 
@@ -205,11 +205,11 @@ function bloodTex(){const[c,g]=canvas(256);
   const sm=g.createLinearGradient(0,128,256,128);sm.addColorStop(0,'rgba(70,5,4,0)');sm.addColorStop(.4,'rgba(70,5,4,.5)');sm.addColorStop(1,'rgba(70,5,4,0)');g.fillStyle=sm;g.fillRect(0,110,256,30);
   return tex(c,true)}
 const bloodMat=new THREE.MeshStandardMaterial({map:bloodTex(),transparent:true,roughness:.25,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2});
-for(const[c,r]of pick(6,[start])){const d=new THREE.Mesh(new THREE.PlaneGeometry(2.2,2.2),bloodMat);d.rotation.set(-Math.PI/2,0,Math.random()*6.3);d.position.set(c*CELL+(Math.random()-.5),.01,r*CELL+(Math.random()-.5));d.receiveShadow=true;scene.add(d)}
+const bloods=[];for(const[c,r]of pick(6,[start])){const d=new THREE.Mesh(new THREE.PlaneGeometry(2.2,2.2),bloodMat);d.rotation.set(-Math.PI/2,0,Math.random()*6.3);d.position.set(c*CELL+(Math.random()-.5),.01,r*CELL+(Math.random()-.5));d.receiveShadow=true;scene.add(d);bloods.push(d)}
 // pipes running along the ceiling of some corridors
 const pipeMat=new THREE.MeshStandardMaterial({color:0x3a3530,roughness:.5,metalness:.7});
-for(const[c,r]of pick(7)){const horiz=!isWall(c-1,r)||!isWall(c+1,r);const p=new THREE.Mesh(new THREE.CylinderGeometry(.07,.07,CELL,8),pipeMat);
-  p.rotation[horiz?'z':'x']=Math.PI/2;p.position.set(c*CELL+(horiz?0:1.4),H-.18,r*CELL+(horiz?1.4:0));p.castShadow=true;scene.add(p)}
+const pipes=[];for(const[c,r]of pick(7)){const horiz=!isWall(c-1,r)||!isWall(c+1,r);const p=new THREE.Mesh(new THREE.CylinderGeometry(.07,.07,CELL,8),pipeMat);
+  p.rotation[horiz?'z':'x']=Math.PI/2;p.position.set(c*CELL+(horiz?0:1.4),H-.18,r*CELL+(horiz?1.4:0));p.castShadow=true;scene.add(p);pipes.push(p)}
 // dust drifting in the air: only visible where the flashlight beam catches it
 const DUST=700,dustGeo=new THREE.BufferGeometry(),dustPos=new Float32Array(DUST*3),dustCol=new Float32Array(DUST*3);
 for(let i=0;i<DUST;i++){dustPos[i*3]=(Math.random()-.5)*16;dustPos[i*3+1]=Math.random()*H;dustPos[i*3+2]=(Math.random()-.5)*16}
@@ -276,6 +276,77 @@ function placeDecoys(){
 }
 placeDecoys();
 
+// ---------- NEW MAZE EVERY NIGHT ----------
+// A random maze (recursive backtracker) with extra holes knocked through so there are loops to run around.
+function genMaze(){
+  const g=[];for(let r=0;r<R;r++)g.push(Array(C).fill('#'));
+  const stack=[[1,1]];g[1][1]='.';
+  while(stack.length){const[c,r]=stack[stack.length-1];
+    const nb=[[2,0],[-2,0],[0,2],[0,-2]].map(([dc,dr])=>[c+dc,r+dr,c+dc/2,r+dr/2]).filter(([nc,nr])=>nc>0&&nr>0&&nc<C-1&&nr<R-1&&g[nr][nc]==='#');
+    if(!nb.length){stack.pop();continue}
+    const[nc,nr,wc,wr]=nb[Math.random()*nb.length|0];g[wr][wc]=g[nr][nc]='.';stack.push([nc,nr])}
+  let holes=0,tries=0;
+  while(holes<12&&tries++<800){const c=1+Math.random()*(C-2)|0,r=1+Math.random()*(R-2)|0;if(g[r][c]!=='#')continue;
+    if((c%2===0&&r%2===1&&g[r][c-1]==='.'&&g[r][c+1]==='.')||(c%2===1&&r%2===0&&g[r-1][c]==='.'&&g[r+1][c]==='.')){g[r][c]='.';holes++}}
+  return g;
+}
+let startYaw=Math.PI;
+function buildLevel(){
+  const g=genMaze(),open=(c,r)=>g[r]&&g[r][c]==='.';
+  const st=[[1,1],[C-2,1],[1,R-2],[C-2,R-2]][Math.random()*4|0];
+  const D=new Map([[st+'',0]]),q=[st];
+  while(q.length){const[c,r]=q.shift();for(const[dc,dr]of[[1,0],[-1,0],[0,1],[0,-1]]){const n=[c+dc,r+dr];if(open(...n)&&!D.has(n+'')){D.set(n+'',D.get([c,r]+'')+1);q.push(n)}}}
+  const cells=[...D.keys()].map(k=>k.split(',').map(Number)),dist=p=>D.get(p+'');
+  const nOpen=([c,r])=>[[1,0],[-1,0],[0,1],[0,-1]].filter(([dc,dr])=>open(c+dc,r+dr));
+  const dead=p=>nOpen(p).length===1,man=(a,b)=>Math.abs(a[0]-b[0])+Math.abs(a[1]-b[1]);
+  // exit: one of the farthest dead ends, so the door sits in the end wall
+  const ends=cells.filter(p=>dead(p)&&dist(p)>0).sort((a,b)=>dist(b)-dist(a));
+  const ex=ends.length?ends[Math.random()*Math.min(3,ends.length)|0]:cells.sort((a,b)=>dist(b)-dist(a))[0];
+  // 4 lights spread out and away from the start; dead ends preferred
+  const ks=[],cand=cells.filter(p=>dist(p)>=6&&man(p,ex)>1);
+  for(let i=0;i<4;i++){let best=null,bs=-1;
+    for(const p of cand){if(ks.some(k=>k+''===p+''))continue;const s=Math.min(man(p,st),...ks.map(k=>man(p,k)))+(dead(p)?3:0)+Math.random()*2;if(s>bs){bs=s;best=p}}
+    ks.push(best||cand[Math.random()*cand.length|0]||cells[1])}
+  const used=p=>[ex,...ks].some(k=>k+''===p+'');
+  const ms=cells.filter(p=>dist(p)>=10&&!used(p));const mo=ms.length?ms[Math.random()*ms.length|0]:cells.filter(p=>!used(p)).sort((a,b)=>dist(b)-dist(a))[0];
+  g[st[1]][st[0]]='P';g[ex[1]][ex[0]]='E';g[mo[1]][mo[0]]='M';for(const k of ks)g[k[1]][k[0]]='K';
+  for(let r=0;r<R;r++)MAP[r]=g[r].join('');
+  start=st;exitCell=ex;monStart=mo;keyCells.length=0;keyCells.push(...ks);
+  freeCells.length=0;openCells.length=0;
+  for(let r=0;r<R;r++)for(let c=0;c<C;c++)if(MAP[r][c]==='.'){freeCells.push([c,r]);openCells.push([c,r])}
+  // walls
+  let wi=0;for(let r=0;r<R;r++)for(let c=0;c<C;c++)if(MAP[r][c]==='#'){m4.makeTranslation(c*CELL,H/2,r*CELL);walls.setMatrixAt(wi++,m4)}
+  walls.count=wi;walls.instanceMatrix.needsUpdate=true;walls.computeBoundingSphere();walls.computeBoundingBox?.();
+  // face down the corridor at the start
+  const so=nOpen(st)[0]||[0,1];startYaw=Math.atan2(-so[0],-so[1]);
+  // lights, door, set dressing
+  keys.forEach((k,i)=>k.position.set(keyCells[i][0]*CELL,1.3,keyCells[i][1]*CELL));
+  const eo=nOpen(ex)[0]||[0,-1],back=[-eo[0],-eo[1]]; // the door goes in the wall opposite the way in
+  door.position.set(ex[0]*CELL+back[0]*1.9,1.5,ex[1]*CELL+back[1]*1.9);door.rotation.y=back[0]?Math.PI/2:0;
+  doorLight.position.set(ex[0]*CELL+back[0],2.5,ex[1]*CELL+back[1]);
+  pick(lamps.length,[start]).forEach(([c,r],i)=>{const l=lamps[i];l.g.position.set(c*CELL,H,r*CELL);
+    if(l.pan){l.pan.positionX.value=c*CELL;l.pan.positionZ.value=r*CELL}});
+  pick(bloods.length,[start]).forEach(([c,r],i)=>{const d=bloods[i];d.rotation.set(-Math.PI/2,0,Math.random()*6.3);d.position.set(c*CELL+(Math.random()-.5),.01,r*CELL+(Math.random()-.5))});
+  pick(pipes.length).forEach(([c,r],i)=>{const p=pipes[i],horiz=!isWall(c-1,r)||!isWall(c+1,r);p.rotation.set(horiz?0:Math.PI/2,0,horiz?Math.PI/2:0);
+    p.position.set(c*CELL+(horiz?0:1.4),H-.18,r*CELL+(horiz?1.4:0))});
+}
+
+// ---------- NIGHTS, SCORE ----------
+// Every escape starts a harder night in a new maze; dying starts again from night 1.
+let night=1,nextNight=1,runScore=0,blinks=0;
+const BEST_KEY='dontblink.best';
+const bestScore=()=>+(localStorage.getItem(BEST_KEY)||0);
+const NIGHT_HINT={walker:'Listen for footsteps.',crawler:"Don't stand still.",grinner:"Don't look at the smile."};
+let tonight=[];
+function chooseTonight(){
+  const force=new URLSearchParams(location.search).get('with'); // testing: ?with=grinner,walker
+  const extras=['walker','crawler','grinner'].sort(()=>Math.random()-.5);
+  tonight=force?force.split(',').filter(x=>NIGHT_HINT[x]):extras.slice(0,Math.min(3,night));
+  walker.on=tonight.includes('walker');crawler.on=tonight.includes('crawler');grinner.on=tonight.includes('grinner');
+  crawler.g.visible=crawler.on;grinner.g.visible=grinner.on;
+}
+const nightMul=()=>1+.08*(night-1); // the main creature gets 8% faster every night
+
 // ---------- MONSTER ----------
 const skin=new THREE.MeshStandardMaterial({color:0x6f6a60,roughness:.55});
 const dark=new THREE.MeshStandardMaterial({color:0x0a0a0a,roughness:1});
@@ -341,7 +412,8 @@ renderer.domElement.addEventListener('click',()=>{if(state==='play')renderer.dom
 addEventListener('mousemove',e=>{if(document.pointerLockElement===renderer.domElement){player.yaw-=e.movementX*.0022;player.pitch=Math.max(-1.2,Math.min(1.2,player.pitch-e.movementY*.0022))}});
 
 function reset(){
-  player.x=start[0]*CELL;player.z=start[1]*CELL;player.yaw=Math.PI;player.pitch=0;
+  buildLevel();chooseTonight();blinks=0;
+  player.x=start[0]*CELL;player.z=start[1]*CELL;player.yaw=startYaw;player.pitch=0;
   monsters.slice(1).forEach(m=>scene.remove(m));monsters=[monster];killer=monster;
   monster.position.set(monStart[0]*CELL,0,monStart[1]*CELL);Object.assign(monster.userData,{watchedT:0,ceil:0,ceilTarget:0,switchT:4});
   monster.userData.head.scale.set(.85,1.25,.9);monster.userData.mouth.scale.y=1;poseMonster(monster);
@@ -717,13 +789,14 @@ function startAudio(){
   t1.connect(tinnGain);t2.connect(tinnGain);tinnGain.connect(master);t1.start();t2.start();
   // each hanging bulb buzzes
   for(const l of lamps){const o=ac.createOscillator();o.type='sawtooth';o.frequency.value=100+Math.random()*4;const lf=ac.createBiquadFilter();lf.type='lowpass';lf.frequency.value=500;
-    const lg=ac.createGain();lg.gain.value=.025;l.hum=lg;o.connect(lf);lf.connect(lg);route(lg,.2,l.g.position.clone().setY(H-.8));o.start()}
+    const lg=ac.createGain();lg.gain.value=.025;l.hum=lg;o.connect(lf);lf.connect(lg);l.pan=route(lg,.2,l.g.position.clone().setY(H-.8));o.start()}
 }
 function route(node,wet=.4,pos=null){ // to the speakers, optionally placed in 3D, with some reverb
   let n=node;
   if(pos){const p=ac.createPanner();p.panningModel='HRTF';p.distanceModel='inverse';p.refDistance=1.5;p.rolloffFactor=1.4;p.maxDistance=60;
     p.positionX.value=pos.x;p.positionY.value=pos.y;p.positionZ.value=pos.z;node.connect(p);n=p}
   n.connect(master);if(wet){const w=ac.createGain();w.gain.value=wet;n.connect(w);w.connect(reverb)}
+  return pos?n:null; // the panner, so a sound's position can be moved later
 }
 function noise(dur,{type='bandpass',freq=1000,to=null,q=1,vol=.3,attack=.005,pos=null,wet=.4,delay=0}={}){
   const t=ac.currentTime+delay,s=ac.createBufferSource();s.buffer=noiseBuf;
@@ -765,6 +838,8 @@ const sfx={
   breathBehind(){noise(1.3,{freq:420,to:260,q:2,vol:.22,attack:.55,pos:behind(.6,1.7),wet:.05})},
   runPast(){const b=behind(4),sx=Math.cos(player.yaw),sz=-Math.sin(player.yaw);
     for(let i=0;i<10;i++)noise(.12,{type:'lowpass',freq:750,vol:.4,pos:b.clone().add(new THREE.Vector3(sx,0,sz).multiplyScalar(-6+i*1.3)),wet:.45,delay:i*.21})},
+  sting(){[311,329,466,494].forEach((f,i)=>tone(f,1.6,{type:'sawtooth',to:f*1.06,vol:.045,attack:.01,wet:.6,delay:i*.012}));noise(.6,{type:'highpass',freq:2500,vol:.25,wet:.5})},
+  chatter(pos){for(let i=0;i<3;i++)noise(.018,{type:'highpass',freq:4000+Math.random()*2500,vol:.2,pos,wet:.2,delay:i*.02})},
   echoStep(){noise(.14,{type:'lowpass',freq:650,vol:.2,pos:behind(3.5,.1),wet:.4,delay:.24})}
 };
 function behind(dist,y=1.5){return new THREE.Vector3(player.x+Math.sin(player.yaw)*dist,y,player.z+Math.cos(player.yaw)*dist)}
@@ -820,12 +895,22 @@ function say(t,dur=2.5){msgEl.textContent=t;msgEl.style.opacity=1;msgT=dur}
 
 function endGame(win){ // deathMsg (set by whatever got you) replaces the default line
   state='over';document.exitPointerLock();
-  const ov=document.getElementById('overlay');
+  const ov=document.getElementById('overlay'),secs=(performance.now()-t0)/1000;
+  let best=bestScore(),lines;
+  if(win){
+    const ns=Math.max(100,Math.round(2000-8*secs-10*blinks));runScore+=ns;nextNight=night+1;
+    if(runScore>best){best=runScore;localStorage.setItem(BEST_KEY,best)}
+    lines=`Time ${secs.toFixed(0)} s · Blinks ${blinks} · Night score <b>${ns}</b><br>Run total <b>${runScore}</b> · Best ${best}<br><span style="color:#a55">The next night will be worse.</span>`;
+  }else{
+    nextNight=1;
+    lines=`${deathMsg||'It was right in front of you the whole time.'}<br><br>You died on night ${night}. Run score <b>${runScore}</b> · Best ${best}`;
+  }
   setTimeout(()=>{
-    ov.style.display='flex';
-    ov.querySelector('h1').textContent=win?'YOU ESCAPED':'YOU BLINKED';
-    ov.querySelector('p').innerHTML=win?`You got out in ${((performance.now()-t0)/1000).toFixed(0)} seconds.<br>It's still in there. Watching.`:(deathMsg||'It was right in front of you the whole time.');
-    document.getElementById('btnEye').textContent=useCam?'Play again (eye tracking)':'Play with eye tracking';
+    ov.style.display='flex';document.getElementById('minimap').style.display='none';
+    ov.querySelector('h1').textContent=win?`NIGHT ${night} SURVIVED`:killer===grinner?'YOU LOOKED':killer===crawler?'YOU STOOD STILL':'YOU BLINKED';
+    ov.querySelector('p').innerHTML=lines;
+    document.getElementById('btnEye').textContent=(win?`Night ${night+1}`:'Start again')+' (eye tracking)';
+    document.getElementById('btnNo').textContent=(win?`Night ${night+1}`:'Start again')+' (no camera)';
   },win?200:1600);
 }
 
@@ -850,6 +935,7 @@ for(let i=0;i<18;i++){const p=new THREE.Mesh(new THREE.PlaneGeometry(.2,.36),pri
 const walker={x:0,z:0,vx:0,vz:1,stepD:0,side:1,wait:0};
 function resetWalker(){const c=randCell(7);walker.x=c[0]*CELL;walker.z=c[1]*CELL;walker.wait=12}
 function updateWalker(dt){
+  if(!walker.on){prints.forEach(p=>p.visible=false);return}
   for(const p of prints)if(p.visible){p.userData.age+=dt;p.material.opacity=Math.max(0,1-p.userData.age/9);if(p.userData.age>9)p.visible=false}
   if(walker.wait>0){walker.wait-=dt;return}
   const st=chase(walker,1.45,dt,player.x,player.z); // slower than you walk: if you hear it, you can get away
@@ -885,6 +971,7 @@ function crawlerTarget(cr){return new THREE.Vector3(cr.base.x+cr.wall[0]*(CELL/2
 function resetCrawler(){const cr=crawler,c=randCell(7);cr.base.x=c[0]*CELL;cr.base.z=c[1]*CELL;cr.wall=wallDirs(...c)[0]||[1,0];cr.attack=false;
   cr.pos.copy(crawlerTarget(cr));cr.g.position.copy(cr.pos);cr.head.scale.set(1,1.1,.8);cr.mouth.scale.y=1}
 function updateCrawler(dt,now,closed){
+  if(!crawler.on)return;
   const cr=crawler,d=Math.hypot(player.x-cr.pos.x,player.z-cr.pos.z);
   const seen=!closed&&blindT<=0&&pointSeen(cr.pos.clone());
   if(stillT>2.5&&d<9&&!cr.attack){cr.attack=true;sfx.scrape(cr.pos.clone());say('Something peels off the wall… MOVE.',2.5)}
@@ -937,6 +1024,132 @@ function updateMouse(dt){
   ms.g.position.set(ms.x,0,ms.z);ms.g.rotation.y=Math.atan2(ms.vx,ms.vz);
 }
 
+// ---- 4. THE GRINNER: impossibly tall and thin, with a smile full of far too many teeth.
+// It only moves while you look at it, and then it's fast. Look away, or blink.
+function grinFaceTex(){
+  const W=1024,Hh=512,cv=document.createElement('canvas');cv.width=W;cv.height=Hh;const g=cv.getContext('2d'),fx=W*.25;
+  g.fillStyle='#b8b0a2';g.fillRect(0,0,W,Hh);
+  for(let i=0;i<9000;i++){const v=120+Math.random()*80|0;g.fillStyle=`rgba(${v},${v-15|0},${v-25|0},.12)`;g.fillRect(Math.random()*W,Math.random()*Hh,3,3)}
+  g.lineCap='round';
+  for(let i=0;i<45;i++){g.strokeStyle=`rgba(${70+Math.random()*30|0},60,110,${.12+Math.random()*.15})`;g.lineWidth=1+Math.random()*1.5;
+    let x=Math.random()*W,y=Math.random()*Hh,a=Math.random()*6.3;g.beginPath();g.moveTo(x,y);
+    for(let j=0;j<30;j++){a+=(Math.random()-.5)*.8;x+=Math.cos(a)*7;y+=Math.sin(a)*7;g.lineTo(x,y)}g.stroke()} // veins under the skin
+  const yAt=a=>Hh*(.608-.132*(a/1.15)**2),xAt=a=>fx+a/(2*Math.PI)*W;
+  // deep cheek creases pulled up by the smile, and wrinkles fanning out from the corners
+  for(const s of[-1,1]){
+    for(let k=0;k<5;k++){g.strokeStyle=`rgba(40,25,22,${.55-k*.08})`;g.lineWidth=4-k*.6;g.beginPath();
+      g.moveTo(xAt(s*1.15)+s*k*6,yAt(1.15)+k*5);g.quadraticCurveTo(xAt(s*1.05)+s*20,Hh*.48,xAt(s*.62)+s*k*5,Hh*.43+k*3);g.stroke()}
+    for(let k=0;k<7;k++){g.strokeStyle='rgba(50,30,28,.35)';g.lineWidth=1.5;g.beginPath();const a0=s*1.15;
+      g.moveTo(xAt(a0),yAt(a0));g.lineTo(xAt(a0)+s*(25+Math.random()*30),yAt(a0)-30+k*10+Math.random()*6);g.stroke()}
+    // sunken eye sockets
+    const ex=fx+s*.053*W,ey=Hh*.41,gr=g.createRadialGradient(ex,ey,2,ex,ey,40);gr.addColorStop(0,'rgba(10,5,5,.95)');gr.addColorStop(.45,'rgba(40,20,22,.6)');gr.addColorStop(1,'rgba(60,40,40,0)');
+    g.fillStyle=gr;g.beginPath();g.ellipse(ex,ey,40,22,s*.25,0,7);g.fill()}
+  // split, raw lips along the whole smile
+  g.strokeStyle='rgba(90,12,14,.95)';g.lineWidth=30;g.beginPath();for(let a=-1.2;a<=1.2;a+=.02){a===-1.2?g.moveTo(xAt(a),yAt(a)):g.lineTo(xAt(a),yAt(a))}g.stroke();
+  g.strokeStyle='rgba(20,0,0,1)';g.lineWidth=12;g.stroke();
+  for(let i=0;i<60;i++){const a=(Math.random()*2-1)*1.15;g.strokeStyle='rgba(140,30,30,.5)';g.lineWidth=1;g.beginPath();g.moveTo(xAt(a),yAt(a)-16);g.lineTo(xAt(a)+(Math.random()-.5)*4,yAt(a)-24);g.stroke()}
+  return tex(cv,true);
+}
+const grinner=(()=>{
+  const g=new THREE.Group(),body=new THREE.Group();g.add(body);body.rotation.x=.16; // stooped, leaning toward you
+  const pale=new THREE.MeshStandardMaterial({color:0x14120f,roughness:.85}); // a near-black silhouette, so the pale face and the smile are what you see
+  const mk=(geo,mat,x,y,z,p=body)=>{const o=new THREE.Mesh(geo,mat);o.position.set(x,y,z);o.castShadow=true;p.add(o);return o};
+  const limb=(x,y,len,r0,r1)=>{const piv=new THREE.Group();piv.position.set(x,y,0);body.add(piv);
+    const a=new THREE.Mesh(new THREE.CylinderGeometry(r0,r0*.7,len*.5,6),pale);a.position.y=-len*.25;a.castShadow=true;piv.add(a);
+    const k=new THREE.Group();k.position.y=-len*.5;piv.add(k);
+    const b=new THREE.Mesh(new THREE.CylinderGeometry(r0*.65,r1,len*.5,6),pale);b.position.y=-len*.25;b.castShadow=true;k.add(b);
+    const j=new THREE.Mesh(new THREE.SphereGeometry(r0*.95,6,6),pale);k.add(j); // knobbly joints
+    piv.userData.knee=k;return piv};
+  mk(new THREE.CylinderGeometry(.13,.09,.95,8),pale,0,2.05,0);                       // torso, starved thin
+  for(let i=0;i<7;i++){const rib=mk(new THREE.TorusGeometry(.125-i*.004,.011,4,14,Math.PI),pale,0,2.4-i*.09,0);rib.rotation.set(0,0,Math.PI)} // ribs
+  mk(new THREE.SphereGeometry(.1,8,8),pale,0,1.56,0);                                 // pelvis
+  const legL=limb(-.07,1.56,1.56,.042,.02),legR=limb(.07,1.56,1.56,.042,.02);
+  const armL=limb(-.2,2.5,1.75,.032,.016),armR=limb(.2,2.5,1.75,.032,.016);
+  for(const arm of[armL,armR])for(let f=0;f<5;f++){const fg=new THREE.Mesh(new THREE.CylinderGeometry(.008,.003,.32,4),pale);
+    fg.position.set((f-2)*.018,-.875-.16,0);fg.rotation.z=(f-2)*.12;arm.userData.knee.add(fg)}
+  armL.rotation.set(.25,0,-.1);armR.rotation.set(.15,0,.1);armL.userData.knee.rotation.x=-.35;armR.userData.knee.rotation.x=-.2; // arms hang forward, bent
+  const hg=new THREE.Group();hg.position.set(0,2.55,0);body.add(hg);
+  mk(new THREE.CylinderGeometry(.03,.045,.32,6),pale,0,.14,0,hg);                    // long neck
+  const hc=new THREE.Group();hc.position.y=.62;hc.scale.setScalar(1.4);hg.add(hc);  // head centre (the whole face is scaled up so the smile reads from a distance)
+  const head=mk(new THREE.SphereGeometry(.2,48,32),new THREE.MeshStandardMaterial({map:grinFaceTex(),color:0x4c4844,roughness:.55}),0,0,0,hc);head.scale.set(.9,1.35,1);
+  // the smile: a crescent from ear to ear. The corners climb almost to the eyes; the middle hangs open.
+  const U=a=>(a/1.15)**2,lipY=a=>-.09+.11*U(a),lowY=a=>lipY(a)-.05*(1-U(a));
+  const onHead=(a,dy,out=1)=>{const s=Math.sqrt(Math.max(0,1-(dy/.27)**2));return new THREE.Vector3(Math.sin(a)*.18*s*out,dy,Math.cos(a)*.2*s*out)};
+  const curve=f=>new THREE.CatmullRomCurve3(Array.from({length:25},(_,i)=>{const a=-1.18+2.36*i/24;return onHead(a,f(a))}));
+  // black inside of the mouth: a ribbon between the upper and lower lip, rebuilt as the jaw opens
+  const NC=40,cavGeo=new THREE.BufferGeometry(),cavPos=new Float32Array((NC+1)*2*3),idx=[];
+  for(let i=0;i<NC;i++){const q=i*2;idx.push(q,q+1,q+2,q+1,q+3,q+2)}
+  cavGeo.setIndex(idx);cavGeo.setAttribute('position',new THREE.BufferAttribute(cavPos,3));
+  const cav=new THREE.Mesh(cavGeo,new THREE.MeshBasicMaterial({color:0x000000,side:THREE.DoubleSide}));cav.frustumCulled=false;hc.add(cav);
+  const gumMat=new THREE.MeshStandardMaterial({color:0x4a0a0c,roughness:.15,emissive:0x0a0000});
+  const toothGeo=new THREE.ConeGeometry(.016,.06,5);toothGeo.translate(0,.03,0);
+  const toothMat=new THREE.MeshStandardMaterial({color:0x5e594f,roughness:.62,emissive:0x060504}); // dull, so the flashlight doesn't flare off them // a faint sheen you can catch in the dark
+  const jaw=upper=>{const j=new THREE.Group();hc.add(j);
+    const yf=upper?a=>lipY(a)+.006:a=>lowY(a)-.006;
+    j.add(new THREE.Mesh(new THREE.TubeGeometry(curve(yf),60,.011,6),gumMat));
+    const N=27,rows=[[1.02,0],[.985,.5],[.95,.25]],im=new THREE.InstancedMesh(toothGeo,toothMat,N*rows.length);
+    const o=new THREE.Object3D(),col=new THREE.Color();let k=0;
+    for(const[out,shift]of rows)for(let i=0;i<N;i++){const a=-1.12+2.24*(i+shift)/(N-1);if(a>1.12)continue;
+      o.position.copy(onHead(a,yf(a),out));
+      const fang=i%6===2,sz=(fang?1.7:.55+Math.random()*.7)*(out<.97?.7:1)*(1-.35*U(a)); // smaller toward the corners
+      o.rotation.set((upper?Math.PI:0)+(Math.random()-.5)*.45,a,(Math.random()-.5)*.45);o.scale.set(sz,sz*(1+Math.random()*.5),sz);
+      o.updateMatrix();im.setMatrixAt(k,o.matrix);
+      col.setRGB(.9+Math.random()*.1,.82+Math.random()*.1,.6+Math.random()*.2);if(Math.random()<.18)col.multiplyScalar(.55); // stained, rotten, uneven
+      im.setColorAt(k++,col)}
+    im.count=k;im.castShadow=true;j.add(im);return j};
+  const upperJaw=jaw(true),lowerJaw=jaw(false);
+  const setCav=open=>{for(let i=0;i<=NC;i++){const a=-1.15+2.3*i/NC,t=onHead(a,lipY(a)+open*.25,.975),b=onHead(a,lowY(a)-open*(1-.6*U(a)),.975);
+    cavPos.set([t.x,t.y,t.z,b.x,b.y,b.z],i*6)}cavGeo.attributes.position.needsUpdate=true};
+  // tiny pinprick eyes, deep in the sockets
+  for(const s of[-1,1]){const p=onHead(s*.33,.075,.985);
+    mk(new THREE.SphereGeometry(.012,8,8),new THREE.MeshBasicMaterial({color:0x000000}),p.x,p.y,p.z,hc);
+    mk(new THREE.SphereGeometry(.0045,6,6),new THREE.MeshBasicMaterial({color:0xfff6e8}),p.x*1.02,p.y,p.z+.011,hc)}
+  scene.add(g);
+  return{g,body,hg,hc,head,upperJaw,lowerJaw,setCav,limbs:[legL,legR,armL,armR],x:0,z:0,vx:0,vz:1,open:0,acc:0,teleT:0,unseenT:9,on:false,snd:null};
+})();
+function setGrin(gr,open){gr.open=open;gr.lowerJaw.position.y=-open;gr.upperJaw.position.y=open*.25;gr.setCav(open)}
+function resetGrinner(){const gr=grinner,c=randCell(8);gr.x=c[0]*CELL;gr.z=c[1]*CELL;gr.teleT=0;gr.unseenT=9;gr.acc=0;
+  gr.g.position.set(gr.x,0,gr.z);gr.hg.rotation.set(-.15,0,.3);setGrin(gr,.012);if(gr.snd)gr.snd.g.gain.value=0}
+function updateGrinner(dt,now,closed){
+  const gr=grinner;if(!gr.on)return;
+  if(!gr.snd&&ac){ // a hiss of static that swells while you're looking at it
+    const s=ac.createBufferSource();s.buffer=noiseBuf;s.loop=true;const f=ac.createBiquadFilter();f.type='highpass';f.frequency.value=1800;
+    const gn=ac.createGain();gn.gain.value=0;s.connect(f);f.connect(gn);gr.snd={g:gn,pan:route(gn,.3,new THREE.Vector3(gr.x,2.8,gr.z))};s.start()}
+  const d=Math.hypot(player.x-gr.x,player.z-gr.z);
+  const seen=!closed&&blindT<=0&&(pointSeen(new THREE.Vector3(gr.x,3.05,gr.z))||pointSeen(new THREE.Vector3(gr.x,2,gr.z)));
+  if(seen){
+    if(gr.unseenT>2)sfx.sting();gr.unseenT=0;
+    // it moves in jerky stop-motion jumps, fast
+    gr.acc+=dt;if(gr.acc>.075){chase(gr,6.8,gr.acc,player.x,player.z);gr.acc=0;
+      gr.hg.rotation.z=(Math.random()-.5)*.9;gr.hg.rotation.x=(Math.random()-.5)*.3;
+      gr.limbs.forEach((l,i)=>{l.rotation.x=(Math.random()-.5)*(i<2?.9:1.4);l.userData.knee.rotation.x=Math.random()*(i<2?-.8:.8)});
+      sfx.chatter(new THREE.Vector3(gr.x,2.9,gr.z))}
+    setGrin(gr,.012+.11*Math.max(0,1-d/9)); // the closer it gets, the wider it opens
+  }else{
+    gr.unseenT+=dt;gr.teleT+=dt;
+    // when you've been ignoring it for a while, it's simply somewhere else
+    if(gr.teleT>9&&d>11){const c=randCell(5,cellOf(player.x,player.z),9),p=new THREE.Vector3(c[0]*CELL,3.05,c[1]*CELL);
+      if(!pointSeen(p)){gr.x=p.x;gr.z=p.z;gr.teleT=0}}
+  }
+  if(gr.snd){gr.snd.g.gain.setTargetAtTime(seen?.06+.25*Math.max(0,1-d/12):0,ac.currentTime,seen?.03:.15);
+    gr.snd.pan.positionX.value=gr.x;gr.snd.pan.positionZ.value=gr.z}
+  gr.g.position.set(gr.x,0,gr.z);gr.g.rotation.y=Math.atan2(player.x-gr.x,player.z-gr.z); // always facing you
+  if(d<1.2){state='dying';killer=grinner;jumpT=0;scream();lid.style.opacity=0;tinnGain.gain.setTargetAtTime(0,ac.currentTime,.05);
+    deathMsg="You couldn't stop looking at its smile."}
+}
+function grinnerDeath(dt){
+  const gr=grinner;jumpT+=dt;camera.position.set(player.x,1.65,player.z);
+  gr.g.updateMatrixWorld(true);const hp=gr.hc.getWorldPosition(new THREE.Vector3());
+  // it folds down until its face is right in front of yours, and the smile keeps opening
+  const want=hp.clone().sub(camera.position).setY(0).normalize().multiplyScalar(.6).add(camera.position);
+  gr.g.position.add(want.sub(hp).multiplyScalar(.18));
+  camera.lookAt(hp);setGrin(gr,Math.min(.2,.03+jumpT*.16));
+  gr.hg.rotation.z=Math.min(.7,jumpT*.6)+Math.sin(jumpT*50)*.05;
+  camera.position.x+=(Math.random()-.5)*.06;camera.position.y+=(Math.random()-.5)*.06;
+  flash.position.copy(camera.position);flash.target.position.copy(hp);flash.intensity=40;red.style.opacity=.2+Math.random()*.25;
+  if(jumpT>1.8){red.style.opacity=0;lid.style.opacity=1;if(gr.snd)gr.snd.g.gain.value=0;endGame(false)}
+}
+
 // ---- MINI MAP: only shows where you've been, and sits in the worst corner. Reading it means aiming your light away. ----
 const mm=document.getElementById('minimap'),mg=mm.getContext('2d'),visited=new Uint8Array(R*C);let mmOp=.1;
 function updateMinimap(dt,lookingAtIt){
@@ -956,25 +1169,27 @@ function updateMinimap(dt,lookingAtIt){
   mg.fillStyle='#eee';mg.beginPath();mg.moveTo(x+fx*s*.5,y+fz*s*.5);mg.lineTo(x-fx*s*.3-fz*s*.3,y-fz*s*.3+fx*s*.3);mg.lineTo(x-fx*s*.3+fz*s*.3,y-fz*s*.3-fx*s*.3);mg.fill();
 }
 
-function resetCreatures(){resetWalker();resetCrawler();resetMouse();prints.forEach(p=>p.visible=false);visited.fill(0);blindT=blindK=stillT=echoT=0;deathMsg=''}
+function resetCreatures(){resetWalker();resetCrawler();resetMouse();resetGrinner();prints.forEach(p=>p.visible=false);visited.fill(0);blindT=blindK=stillT=echoT=0;deathMsg=''}
 function updateCreatures(dt,now,closed){
   if(blindT>0)blindT=Math.max(0,blindT-dt);blindK=Math.min(1,blindT/1.5); // the last 1.5 s fades back in
   if(echoT>0)echoT-=dt;
   updateWalker(dt);if(state!=='play')return;
   updateCrawler(dt,now,closed);if(state!=='play')return;
+  updateGrinner(dt,now,closed);if(state!=='play')return;
   updateMouse(dt);
 }
 
 // ---------- START ----------
 async function begin(cam){
   useCam=cam;if(!ac)startAudio();
+  night=nextNight;if(night===1)runScore=0;
   if(cam)startL2CS(); // loads in the background while the face is found
   if(cam&&!landmarker){try{await startTracking()}catch(e){console.error(e);document.getElementById('status').textContent='Eye tracking failed ('+e.message+'). Use "Play without camera".';return}}
   reset();document.getElementById('overlay').style.display='none';document.getElementById('minimap').style.display='block';
   if(cam&&!eye.model){state='calib';await calibrate()}
   state='play';t0=performance.now();
   renderer.domElement.requestPointerLock()?.catch?.(()=>{});
-  say(cam?'Find the 4 cold lights. Don\'t blink.':'Hold SPACE to close your eyes',3);
+  say(`NIGHT ${night}`+(tonight.length?' · '+tonight.map(x=>NIGHT_HINT[x]).join(' '):'')+(night===1?(cam?' Find the 4 cold lights.':' Hold SPACE to close your eyes.'):''),5);
 }
 addEventListener('keydown',async e=>{
   if(e.code==='KeyG'&&eye.l2geom){eye.fuse=!eye.fuse;say(eye.fuse?'Deep gaze model ON':'Deep gaze model OFF (iris only)',1.5)}
@@ -1001,7 +1216,7 @@ function loop(){
     stillT=moving?0:stillT+dt;
     // eyes: no forced blink. The longer they stay open, the darker the world gets, until YOU blink.
     const closed=useCam?(eye.closed||!eye.face):!!keysDown.Space;
-    if(closed&&!wasClosed)sfx.blinkClose();wasClosed=closed;
+    if(closed&&!wasClosed){sfx.blinkClose();blinks++}wasClosed=closed;
     strain=closed?Math.max(0,strain-dt*5):Math.min(4,strain+dt/8);
     darkV=1-Math.exp(-Math.max(0,strain-.3)*1.15);
     if(darkV>.45&&!strainWarned){strainWarned=true;say('Your eyes are drying out… blink to see.',2.5)}
@@ -1040,7 +1255,7 @@ function loop(){
           const want=u.ceilTarget?(Math.random()<.5?0:1):(Math.random()<.55?1:0);
           if(want!==u.ceilTarget&&d>3){u.ceilTarget=want;sfx.scrape(mpos)}}
         const cs=dt*1.4;u.ceil+=Math.max(-cs,Math.min(cs,u.ceilTarget-u.ceil));
-        const speed=(closed?7.5:2.1)*u.speedMul*(1+u.ceil*.25); // a little faster up there
+        const speed=(closed?7.5:2.1)*u.speedMul*nightMul()*(1+u.ceil*.25); // a little faster up there
         const from=cellOf(m.position.x,m.position.z),to=cellOf(player.x,player.z);
         let tx=player.x,tz=player.z;
         if(from[0]!==to[0]||from[1]!==to[1]){const n=nextStep(from,to);tx=n[0]*CELL;tz=n[1]*CELL}
@@ -1092,6 +1307,7 @@ function loop(){
         if(collected===4){doorLight.intensity=4;sfx.unlock()}}});
     if(collected===4&&Math.hypot(exitCell[0]*CELL-player.x,exitCell[1]*CELL-player.z)<1.4)endGame(true);
   }else if(state==='dying'&&killer===crawler){crawlerDeath(dt)
+  }else if(state==='dying'&&killer===grinner){grinnerDeath(dt)
   }else if(state==='dying'){
     jumpT+=dt;
     camera.position.set(player.x,1.65,player.z);
@@ -1114,5 +1330,6 @@ function loop(){
   composer.render();
 }
 reset();camera.position.set(player.x,1.65,player.z);loop();
+if(new URLSearchParams(location.search).has('debug'))window.__dbg={grinner,crawler,walker,mouse,monster,player,setGrin,get state(){return state},MAP}; // for testing only
 </script>
 </body></html>
