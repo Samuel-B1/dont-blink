@@ -839,6 +839,10 @@ const sfx={
   runPast(){const b=behind(4),sx=Math.cos(player.yaw),sz=-Math.sin(player.yaw);
     for(let i=0;i<10;i++)noise(.12,{type:'lowpass',freq:750,vol:.4,pos:b.clone().add(new THREE.Vector3(sx,0,sz).multiplyScalar(-6+i*1.3)),wet:.45,delay:i*.21})},
   sting(){[311,329,466,494].forEach((f,i)=>tone(f,1.6,{type:'sawtooth',to:f*1.06,vol:.045,attack:.01,wet:.6,delay:i*.012}));noise(.6,{type:'highpass',freq:2500,vol:.25,wet:.5})},
+  jumpScare(){ // the moment you first see it: a slam of noise, a sub boom and two screeching, clashing strings
+    noise(.7,{type:'lowpass',freq:6000,to:300,vol:1,attack:.002,wet:.5});tone(55,1.4,{to:28,vol:.8,attack:.003,wet:.3});
+    tone(1400,.9,{type:'sawtooth',to:2700,vol:.16,attack:.003,wet:.6});tone(1484,.9,{type:'sawtooth',to:2550,vol:.14,attack:.003,wet:.6});
+    [311,329,466,494].forEach((f,i)=>tone(f,1.4,{type:'sawtooth',to:f*1.08,vol:.06,attack:.004,wet:.6,delay:i*.01}))},
   chatter(pos){for(let i=0;i<3;i++)noise(.018,{type:'highpass',freq:4000+Math.random()*2500,vol:.2,pos,wet:.2,delay:i*.02})},
   echoStep(){noise(.14,{type:'lowpass',freq:650,vol:.2,pos:behind(3.5,.1),wet:.4,delay:.24})}
 };
@@ -1024,6 +1028,59 @@ function updateMouse(dt){
   ms.g.position.set(ms.x,0,ms.z);ms.g.rotation.y=Math.atan2(ms.vx,ms.vz);
 }
 
+// ---- the Grinner's chase music: a jump-scare hit, then pounding drums and frantic violins while it's coming ----
+const music={on:false,t:0,step:0,g:null};
+const mf=m=>440*Math.pow(2,(m-69)/12);
+function musicStart(){
+  if(!ac)return;
+  if(!music.g){music.g=ac.createGain();music.g.gain.value=0;music.g.connect(master);const w=ac.createGain();w.gain.value=.22;music.g.connect(w);w.connect(reverb)}
+  const g=music.g.gain;g.cancelScheduledValues(ac.currentTime);g.setValueAtTime(g.value,ac.currentTime);g.linearRampToValueAtTime(1,ac.currentTime+.05);
+  if(!music.on){music.on=true;music.t=ac.currentTime+.45;music.step=0} // starts just after the scare hit
+}
+function musicStop(fade=1.5){
+  if(!music.on||!ac)return;music.on=false;
+  const g=music.g.gain;g.cancelScheduledValues(ac.currentTime);g.setValueAtTime(g.value,ac.currentTime);g.linearRampToValueAtTime(0,ac.currentTime+fade);
+}
+// one bowed string note: two detuned saws through a body filter, with vibrato and optional tremolo bowing
+function mString(f,t,dur,vol,{vib=.004,trem=0,lp=5200}={}){
+  const g=ac.createGain(),fl=ac.createBiquadFilter(),pk=ac.createBiquadFilter();fl.type='lowpass';fl.frequency.value=lp;pk.type='peaking';pk.frequency.value=2800;pk.gain.value=6;pk.Q.value=1.2;
+  g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(vol,t+Math.min(.012,dur*.2));g.gain.setValueAtTime(vol,t+dur*.55);g.gain.exponentialRampToValueAtTime(.0005,t+dur);
+  let out=g;
+  if(trem){const tg=ac.createGain(),l=ac.createOscillator(),lg=ac.createGain();l.type='square';l.frequency.value=trem;lg.gain.value=.5;tg.gain.value=.5;l.connect(lg);lg.connect(tg.gain);g.connect(tg);out=tg;l.start(t);l.stop(t+dur+.05)}
+  fl.connect(pk);pk.connect(g);out.connect(music.g);
+  for(const det of[0,7]){const o=ac.createOscillator();o.type='sawtooth';o.frequency.value=f;o.detune.value=det;
+    const l=ac.createOscillator(),lg=ac.createGain();l.frequency.value=6+Math.random();lg.gain.value=f*vib;l.connect(lg);lg.connect(o.frequency);
+    o.connect(fl);o.start(t);o.stop(t+dur+.05);l.start(t);l.stop(t+dur+.05)}
+}
+function mNoise(t,dur,vol,freq,type='bandpass'){const s=ac.createBufferSource();s.buffer=noiseBuf;const f=ac.createBiquadFilter();f.type=type;f.frequency.value=freq;
+  const g=ac.createGain();g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.0005,t+dur);s.connect(f);f.connect(g);g.connect(music.g);s.start(t,Math.random()*1.5);s.stop(t+dur+.05)}
+function mDrum(t,vol,hi=false){ // a taiko-like boom
+  const o=ac.createOscillator(),g=ac.createGain();o.type='sine';o.frequency.setValueAtTime(hi?150:92,t);o.frequency.exponentialRampToValueAtTime(hi?80:40,t+.3);
+  g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.0005,t+(hi?.25:.5));o.connect(g);g.connect(music.g);o.start(t);o.stop(t+.55);
+  mNoise(t,.05,vol*.5,hi?2500:900,'lowpass');
+}
+const RIFF=[64,65,64,63,64,65,67,65,64,65,64,63,62,63,64,65]; // E phrygian, half-step grinding
+function musicTick(){
+  if(!music.on)return;
+  const sp=60/172/4; // sixteenth notes at 172 bpm
+  if(music.t<ac.currentTime-.1)music.t=ac.currentTime+.02; // never dump a backlog of notes after a stall
+  while(music.t<ac.currentTime+.3){
+    const t=music.t,s=music.step%16,bar=Math.floor(music.step/16),up=Math.min(6,Math.floor(bar/2)); // creeps up a semitone every 2 bars
+    // drums
+    if([0,3,6,8,11,12,14].includes(s))mDrum(t,s%8===0?1:.75);
+    if(bar%2===1&&s>=12)mDrum(t,.55,true);                      // a fill into every other bar
+    if(s===4||s===12)mNoise(t,.14,.4,3000,'highpass');           // a sharp crack on the backbeat
+    // fast spiccato violins: the riff an octave up, plus a lower octave doubling on the downbeats
+    mString(mf(RIFF[s]+12+up),t,sp*.92,.055,{vib:.002});
+    if(s%4===0)mString(mf(RIFF[s]+up),t,sp*1.8,.04,{vib:.002,lp:3500});
+    if(s===0){
+      mString(mf(40+up),t,sp*6,.11,{lp:900,vib:.003});           // a low cello stab
+      if(bar%2===0)for(const m of[95,96])mString(mf(m+up),t,sp*32,.016,{trem:15,vib:.006}); // high screeching tremolo cluster
+    }
+    music.t+=sp;music.step++;
+  }
+}
+
 // ---- 4. THE GRINNER: impossibly tall and thin, with a smile full of far too many teeth.
 // It only moves while you look at it, and then it's fast. Look away, or blink.
 function grinFaceTex(){
@@ -1090,12 +1147,15 @@ const grinner=(()=>{
   // a bone: knobbly at the joints, wasted thin between, with a tendon down the front
   const bone=(L,r0,r1,kTop,kBot)=>sculpt(lathe([[0,.004],[r0*.9,0],[r0*kTop,-.05*L],[r0*.95,-.16*L],[(r0+r1)*.39,-.5*L],[r1*1.02,-.84*L],[r1*kBot,-.95*L],[r1*.8,-L],[0,-L-.004]],60,14),
     (a,y,r,v)=>r*(.16*GB(a,.35)*GB(y/L+.5,.22)-.08*GB(Math.abs(a)-Math.PI/2,.3)*GB(y/L+.5,.25))+.0015*nz(v),30);
-  const seg=(parent,L,r0,r1,kTop,kBot,y=0)=>{const m=new THREE.Mesh(bone(L,r0,r1,kTop,kBot),skinB);m.position.y=y;m.castShadow=true;parent.add(m);return m};
+  // bz/bx bow the bone forward/sideways along its length, so limbs aren't ruler-straight
+  const seg=(parent,L,r0,r1,kTop,kBot,y=0,bz=0,bx=0)=>{const geo=bone(L,r0,r1,kTop,kBot);
+    if(bz||bx){const P=geo.attributes.position;for(let i=0;i<P.count;i++){const w=Math.sin(Math.PI*Math.min(1,Math.max(0,-P.getY(i)/L)));P.setZ(i,P.getZ(i)+bz*w);P.setX(i,P.getX(i)+bx*w)}geo.computeVertexNormals()}
+    const m=new THREE.Mesh(geo,skinB);m.position.y=y;m.castShadow=true;parent.add(m);return m};
   const curls=[]; // finger joints, so the hands can twitch
   const limb=(x,y,len,r0,r1,isArm)=>{const piv=new THREE.Group();piv.position.set(x,y,0);body.add(piv);
-    seg(piv,len*.5,r0,r0*.75,1.25,1.45);
+    seg(piv,len*.5,r0,r0*.75,1.25,1.45,0,isArm?-.04:0,isArm?.018:0);
     const k=new THREE.Group();k.position.y=-len*.5;piv.add(k);
-    seg(k,len*.5,r0*.8,r1,1.55,1.4);
+    seg(k,len*.5,r0*.8,r1,1.55,1.4,0,isArm?.05:0,isArm?-.025:0);
     const end=new THREE.Group();end.position.y=-len*.5;k.add(end);
     if(isArm){ // a long narrow hand; five fingers of three joints each, nails like black thorns
       seg(end,.1,r1*1.2,.02,1.1,1.2);
@@ -1109,10 +1169,12 @@ const grinner=(()=>{
       for(let t=0;t<4;t++){const tg=new THREE.Group();tg.position.set((t-1.5)*.014,-.25,0);tg.rotation.set(.5,0,(t-1.5)*.15);ft.add(tg);seg(tg,.07-t*.008,.007,.005,1.2,1.2);
         const n=new THREE.Mesh(new THREE.ConeGeometry(.004,.02,5),nailMat);n.rotation.x=Math.PI;n.position.y=-.07+t*.008-.008;tg.add(n)}
     }
-    piv.userData.knee=k;return piv};
+    piv.userData.knee=k;piv.userData.end=end;return piv};
   const legL=limb(-.075,1.56,1.56,.045,.022,false),legR=limb(.075,1.56,1.56,.045,.022,false);
   const armL=limb(-.2,2.48,1.75,.034,.018,true),armR=limb(.2,2.48,1.75,.034,.018,true);
-  armL.rotation.set(.25,0,-.1);armR.rotation.set(.15,0,.1);armL.userData.knee.rotation.x=-.35;armR.userData.knee.rotation.x=-.2; // arms hang forward, bent
+  // crooked, uneven arms: elbows bent and jutting, wrists hanging limp, one arm higher than the other
+  const armPose=(a,r,k,w)=>{a.rotation.set(...r);a.userData.knee.rotation.set(...k);a.userData.end.rotation.set(w,0,0);a.userData.base={r,k,w}};
+  armPose(armL,[.55,.25,-.32],[-1.15,.15,.25],.75);armPose(armR,[.3,-.15,.5],[-.8,-.25,-.85],1.05);
   const hg=new THREE.Group();hg.position.set(0,2.55,0);body.add(hg);
   // a long neck: two tendons standing out at the front, vertebrae down the back
   const neckGeo=sculpt(lathe([[0,.43],[.03,.42],[.032,.3],[.036,.12],[.05,0],[.07,-.06],[0,-.07]],70,24),(a,y,r,v)=>{const A=Math.abs(a);
@@ -1206,26 +1268,30 @@ const grinner=(()=>{
   return{g,body,hg,hc,head,upperJaw,lowerJaw,setCav,limbs:[legL,legR,armL,armR],curls,x:0,z:0,vx:0,vz:1,open:0,acc:0,teleT:0,unseenT:9,on:false,snd:null};
 })();
 function setGrin(gr,open){gr.open=open;gr.lowerJaw.position.y=-open;gr.upperJaw.position.y=open*.25;gr.setCav(open)}
-function resetGrinner(){const gr=grinner,c=randCell(8);gr.x=c[0]*CELL;gr.z=c[1]*CELL;gr.teleT=0;gr.unseenT=9;gr.acc=0;
+function resetGrinner(){musicStop(.1);const gr=grinner,c=randCell(8);gr.x=c[0]*CELL;gr.z=c[1]*CELL;gr.teleT=0;gr.unseenT=9;gr.acc=0;
   gr.g.position.set(gr.x,0,gr.z);gr.hg.rotation.set(-.15,0,.3);setGrin(gr,.012);if(gr.snd)gr.snd.g.gain.value=0}
 function updateGrinner(dt,now,closed){
   const gr=grinner;if(!gr.on)return;
+  musicTick();
   if(!gr.snd&&ac){ // a hiss of static that swells while you're looking at it
     const s=ac.createBufferSource();s.buffer=noiseBuf;s.loop=true;const f=ac.createBiquadFilter();f.type='highpass';f.frequency.value=1800;
     const gn=ac.createGain();gn.gain.value=0;s.connect(f);f.connect(gn);gr.snd={g:gn,pan:route(gn,.3,new THREE.Vector3(gr.x,2.8,gr.z))};s.start()}
   const d=Math.hypot(player.x-gr.x,player.z-gr.z);
   const seen=!closed&&blindT<=0&&(pointSeen(new THREE.Vector3(gr.x,3.05,gr.z))||pointSeen(new THREE.Vector3(gr.x,2,gr.z)));
   if(seen){
-    if(gr.unseenT>2)sfx.sting();gr.unseenT=0;
+    if(gr.unseenT>6)sfx.jumpScare();else if(gr.unseenT>2)sfx.sting();musicStart();gr.unseenT=0;
     // it moves in jerky stop-motion jumps, fast
     gr.acc+=dt;if(gr.acc>.075){chase(gr,6.8,gr.acc,player.x,player.z);gr.acc=0;
       gr.hg.rotation.z=(Math.random()-.5)*.9;gr.hg.rotation.x=(Math.random()-.5)*.3;
-      gr.limbs.forEach((l,i)=>{l.rotation.x=(Math.random()-.5)*(i<2?.9:1.4);l.userData.knee.rotation.x=Math.random()*(i<2?-.8:.8)});
+      gr.limbs.forEach((l,i)=>{if(i<2){l.rotation.x=(Math.random()-.5)*.9;l.userData.knee.rotation.x=-Math.random()*.8;return}
+        const b=l.userData.base,R=Math.random; // arms jerk into new broken angles around their crooked pose
+        l.rotation.set(b.r[0]+(R()-.4)*1.1,b.r[1]+(R()-.5)*.5,b.r[2]+(R()-.5)*.5);
+        l.userData.knee.rotation.set(-(.3+R()*1.5),b.k[1]+(R()-.5)*.6,b.k[2]+(R()-.5)*.5);l.userData.end.rotation.x=.2+R()*1.2});
       gr.curls.forEach(q=>q.rotation.x=-.1-Math.random()*.9); // fingers clench and splay
       sfx.chatter(new THREE.Vector3(gr.x,2.9,gr.z))}
     setGrin(gr,.012+.11*Math.max(0,1-d/9)); // the closer it gets, the wider it opens
   }else{
-    gr.unseenT+=dt;gr.teleT+=dt;
+    gr.unseenT+=dt;gr.teleT+=dt;if(gr.unseenT>3)musicStop(2.5); // the music dies away once you've looked away a while
     // when you've been ignoring it for a while, it's simply somewhere else
     if(gr.teleT>9&&d>11){const c=randCell(5,cellOf(player.x,player.z),9),p=new THREE.Vector3(c[0]*CELL,3.05,c[1]*CELL);
       if(!pointSeen(p)){gr.x=p.x;gr.z=p.z;gr.teleT=0}}
@@ -1424,11 +1490,11 @@ function loop(){
   }
   if(msgT>0){msgT-=dt;if(msgT<=0)msgEl.style.opacity=0}
   updateLamps(now);updateDust(now,dt);
-  if(ac){updateListener();if(state!=='play')tinnGain.gain.setTargetAtTime(0,ac.currentTime,.1)} // the strain ringing only plays while you're playing
+  if(ac){updateListener();if(state!=='play'){tinnGain.gain.setTargetAtTime(0,ac.currentTime,.1);musicStop(.4)}} // the strain ringing only plays while you're playing
   lens.uniforms.uTime.value=now;lens.uniforms.uDark.value=state==='play'?Math.max(darkV,blindK):0;
   composer.render();
 }
 reset();camera.position.set(player.x,1.65,player.z);loop();
-if(new URLSearchParams(location.search).has('debug'))window.__dbg={grinner,crawler,walker,mouse,monster,player,setGrin,get state(){return state},MAP}; // for testing only
+if(new URLSearchParams(location.search).has('debug'))window.__dbg={grinner,crawler,walker,mouse,monster,player,setGrin,music,get state(){return state},MAP}; // for testing only
 </script>
 </body></html>
