@@ -30,6 +30,7 @@ Every game is a run of nights. Each night is a **new random maze**, with the lig
 
 - **Night 1:** the creature, the mouse, and one of the walker, the crawler or the grinner, chosen at random.
 - **Night 2:** two of them. **Night 3 and later:** all three.
+- **Encounters are semi-rare.** The walker, the crawler and the grinner roam: each turns up now and then, stays for under a minute, then leaves for a few minutes. They only leave when you're out of reach. The main creature also wanders off for a minute or two at a time. Sounds fade out about 14 m away, so anything you hear is close.
 - **Score:** each night you survive scores up to 2000 points, minus time taken and blinks. Your run total adds up until you die, and your best run is saved in the browser.
 
 

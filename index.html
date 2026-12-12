@@ -28,7 +28,7 @@ button:hover{background:#400}
 #sense{position:fixed;width:36vmin;height:36vmin;transform:translate(-50%,-50%);border-radius:50%;background:radial-gradient(circle,rgba(120,175,255,.6),rgba(60,110,255,0) 65%);z-index:7;pointer-events:none;opacity:0}
 #sense.exit{background:radial-gradient(circle,rgba(255,110,80,.6),rgba(255,40,20,0) 65%)}
 #paused{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;background:rgba(0,0,0,.82);z-index:11;cursor:pointer;font-family:inherit}
-#minimap{position:fixed;left:6px;bottom:6px;width:118px;height:118px;z-index:6;opacity:.06;pointer-events:none;border:1px solid #300;image-rendering:pixelated;display:none}
+#minimap{position:fixed;left:6px;bottom:6px;width:min(34vmin,300px);height:min(34vmin,300px);z-index:6;opacity:.06;pointer-events:none;border:1px solid #300;image-rendering:pixelated;display:none}
 </style></head>
 <body>
 <div id="overlay">
@@ -47,7 +47,7 @@ button:hover{background:#400}
 <div id="msg"></div>
 <div id="paused"><div style="font-size:42px;letter-spacing:8px;color:#b00;text-shadow:0 0 18px #f00">PAUSED</div><div style="margin-top:14px;color:#aaa">It is waiting for you. Click to carry on.</div></div>
 <div id="sense"></div>
-<canvas id="minimap" width="150" height="150"></canvas>
+<canvas id="minimap" width="300" height="300"></canvas>
 <div id="calib"><div id="ctxt"></div><div id="cdot"></div></div>
 
 <script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}</script>
@@ -817,7 +817,7 @@ function startAudio(){
 }
 function route(node,wet=.4,pos=null){ // to the speakers, optionally placed in 3D, with some reverb
   let n=node;
-  if(pos){const p=ac.createPanner();p.panningModel='HRTF';p.distanceModel='inverse';p.refDistance=1.5;p.rolloffFactor=1.4;p.maxDistance=60;
+  if(pos){const p=ac.createPanner();p.panningModel='HRTF';p.distanceModel='linear';p.refDistance=1.5;p.rolloffFactor=1;p.maxDistance=14; // fades to silence 14 m away: you only hear what's close
     p.positionX.value=pos.x;p.positionY.value=pos.y;p.positionZ.value=pos.z;node.connect(p);n=p}
   n.connect(master);if(wet){const w=ac.createGain();w.gain.value=wet;n.connect(w);w.connect(reverb)}
   return pos?n:null; // the panner, so a sound's position can be moved later
@@ -954,12 +954,12 @@ function chase(o,speed,dt,tx,tz){
   const vx=tx-o.x,vz=tz-o.z,vl=Math.hypot(vx,vz)||1,st=Math.min(vl,speed*dt);o.x+=vx/vl*st;o.z+=vz/vl*st;o.vx=vx/vl;o.vz=vz/vl;return st}
 
 // ---- 1. THE WALKER: nothing there but footsteps (and wet prints where the light catches them). If it reaches you, you go blind. ----
-function footTex(){const[c,g]=canvas(64);g.fillStyle='rgba(25,6,4,.95)';
+function footTex(){const[c,g]=canvas(64);g.fillStyle='rgba(8,2,1,1)';
   g.beginPath();g.ellipse(32,42,9,17,0,0,7);g.fill();
   for(let i=0;i<4;i++){g.beginPath();g.ellipse(21+i*7,13+Math.abs(i-1.5)*2.5,3.2,4.2,0,0,7);g.fill()}return tex(c,true)}
 const printMat=new THREE.MeshStandardMaterial({map:footTex(),transparent:true,roughness:.9,metalness:0,envMapIntensity:0,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-3}); // matte, so the flashlight can't make them glow
 const prints=[];let printI=0;
-for(let i=0;i<18;i++){const p=new THREE.Mesh(new THREE.PlaneGeometry(.2,.36),printMat.clone());p.visible=false;p.receiveShadow=true;p.userData.age=0;scene.add(p);prints.push(p)}
+for(let i=0;i<18;i++){const p=new THREE.Mesh(new THREE.PlaneGeometry(.34,.6),printMat.clone());p.visible=false;p.receiveShadow=true;p.userData.age=0;scene.add(p);prints.push(p)}
 const walker={x:0,z:0,vx:0,vz:1,stepD:0,side:1,wait:0};
 function resetWalker(){const c=randCell(7);walker.x=c[0]*CELL;walker.z=c[1]*CELL;walker.wait=12}
 function updateWalker(dt){
@@ -1343,11 +1343,12 @@ function grinnerDeath(dt){
 }
 
 // ---- MINI MAP: only shows where you've been, and sits in the worst corner. Reading it means aiming your light away. ----
-const mm=document.getElementById('minimap'),mg=mm.getContext('2d'),visited=new Uint8Array(R*C);let mmOp=.1;
+const mm=document.getElementById('minimap'),mg=mm.getContext('2d'),visited=new Uint8Array(R*C);let mmOp=.1,mmHold=0;
 function updateMinimap(dt,lookingAtIt){
   const [pc,pr]=cellOf(player.x,player.z);
   for(const[dc,dr]of[[0,0],[1,0],[-1,0],[0,1],[0,-1]])if(!isWall(pc+dc,pr+dr))visited[(pr+dr)*C+pc+dc]=1;
-  mmOp+=((lookingAtIt?.95:.06)-mmOp)*Math.min(1,dt*5);mm.style.opacity=mmOp.toFixed(3);
+  mmHold=lookingAtIt?2.5:Math.max(0,mmHold-dt); // stays readable for 2.5 s after you look away, then fades slowly
+  const want=lookingAtIt||mmHold>.6?.95:.06+.89*mmHold/.6;mmOp+=(want-mmOp)*Math.min(1,dt*(lookingAtIt?5:3));mm.style.opacity=mmOp.toFixed(3);
   if(mmOp<.04)return;
   const s=mm.width/C,near=(c,r)=>[[0,0],[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,1],[1,-1],[-1,-1]].some(([dc,dr])=>visited[(r+dr)*C+c+dc]);
   mg.fillStyle='#000';mg.fillRect(0,0,mm.width,mm.height);
@@ -1446,14 +1447,29 @@ function updateHints(dt,closed){
 }
 function resetPeriphery(){hallus.forEach(o=>o.visible=false);Object.assign(hal,{obj:null,next:45+Math.random()*90,k:0,n:0});halluMat.opacity=0;senseEl.style.opacity=0;senseT=0;flash.color.copy(WARM)}
 
-function resetCreatures(){resetPeriphery();resetWalker();resetCrawler();resetMouse();resetGrinner();prints.forEach(p=>p.visible=false);visited.fill(0);blindT=blindK=stillT=echoT=0;deathMsg=''}
+function resetCreatures(){resetPeriphery();resetWalker();resetCrawler();resetMouse();resetGrinner();resetRoam();prints.forEach(p=>p.visible=false);visited.fill(0);blindT=blindK=stillT=echoT=0;deathMsg=''}
+// creatures roam in and out: each turns up now and then, stays a while, then leaves for a long time (semi-rare encounters)
+const roam={walker:{},crawler:{},grinner:{}};
+function resetRoam(){for(const k in roam)Object.assign(roam[k],{here:false,t:25+Math.random()*90})}
+function roamTick(k,dt,d,busy,reset,show){
+  const R=roam[k];R.t-=dt;
+  if(!R.here){if(R.t<=0){R.here=true;R.t=35+Math.random()*25;reset();show(true)}return false}
+  if(R.t<=0&&d>8&&!busy){R.here=false;R.t=70+Math.random()*80;show(false);return false} // leaves only when you're out of reach
+  return true}
 function updateCreatures(dt,now,closed){
   updateHallu(dt,closed);updateHints(dt,closed);
   if(blindT>0)blindT=Math.max(0,blindT-dt);blindK=Math.min(1,blindT/1.5); // the last 1.5 s fades back in
   if(echoT>0)echoT-=dt;
-  updateWalker(dt);if(state!=='play')return;
-  updateCrawler(dt,now,closed);if(state!=='play')return;
-  updateGrinner(dt,now,closed);if(state!=='play')return;
+  const P=(x,z)=>Math.hypot(player.x-x,player.z-z);
+  if(!walker.on||roamTick('walker',dt,P(walker.x,walker.z),false,()=>{resetWalker();walker.wait=0},()=>{}))updateWalker(dt);
+  else for(const p of prints)if(p.visible){p.userData.age+=dt;p.material.opacity=Math.max(0,1-p.userData.age/9);if(p.userData.age>9)p.visible=false}
+  if(state!=='play')return;
+  if(crawler.on&&roamTick('crawler',dt,P(crawler.pos.x,crawler.pos.z),crawler.attack,resetCrawler,v=>crawler.g.visible=v))updateCrawler(dt,now,closed);
+  else if(crawler.on)crawler.g.visible=roam.crawler.here;
+  if(state!=='play')return;
+  if(grinner.on&&roamTick('grinner',dt,P(grinner.x,grinner.z),grinner.unseenT<3,resetGrinner,v=>{grinner.g.visible=v;if(!v&&grinner.snd)grinner.snd.g.gain.value=0}))updateGrinner(dt,now,closed);
+  else if(grinner.on)grinner.g.visible=roam.grinner.here;
+  if(state!=='play')return;
   updateMouse(dt);
 }
 
@@ -1512,7 +1528,7 @@ function loop(t=0){
     camera.rotation.set(player.pitch,player.yaw,0,'YXZ');camera.updateMatrixWorld();
     // gaze-driven flashlight
     if(useCam){aim.set(eye.gx,eye.gy);gazeEl.style.left=((aim.x+1)/2*innerWidth)+'px';gazeEl.style.top=((1-aim.y)/2*innerHeight)+'px'}else if(keysDown.KeyQ)aim.set(-.88,-.82);else aim.set(0,0);
-    updateMinimap(dt,!closed&&aim.x<-.6&&aim.y<-.5);
+    updateMinimap(dt,!closed&&aim.x<-.45&&aim.y<-.35); // the corner the (bigger) map sits in
     const dir=new THREE.Vector3(aim.x,aim.y,.5).unproject(camera).sub(camera.position).normalize();
     flash.position.copy(camera.position).addScaledVector(new THREE.Vector3(.2,-.25,0).applyQuaternion(camera.quaternion),1);
     flash.target.position.copy(camera.position).addScaledVector(dir,10);
@@ -1525,8 +1541,8 @@ function loop(t=0){
       if(m===monster){
         if(u.awayT>0){u.awayT-=dt;if(u.awayT>0)continue;const c=randCell(7);m.position.set(c[0]*CELL,0,c[1]*CELL);m.scale.set(1,1,1);u.ceil=u.ceilTarget=0;u.leaveT=0}
         else if(u.leaveT>0){u.leaveT+=dt;m.scale.set(1,Math.max(.01,1-u.leaveT/.9),1);u.head.rotation.z=Math.sin(now*40)*.15;
-          if(u.leaveT>=.9){u.leaveT=0;u.awayT=8+Math.random()*14;m.position.set(-100,0,-100)}continue}
-        else if((u.despawnIn-=dt)<=0){u.despawnIn=40+Math.random()*50;
+          if(u.leaveT>=.9){u.leaveT=0;u.awayT=60+Math.random()*60;m.position.set(-100,0,-100)}continue}
+        else if((u.despawnIn-=dt)<=0){u.despawnIn=30+Math.random()*25;
           if(u.ceil<.1&&Math.hypot(player.x-m.position.x,player.z-m.position.z)>6&&(closed||!monsterSeen(m))){u.leaveT=1e-4;continue}}
       }
       // a hatched creature only lasts HATCHED_LIFE seconds, then sinks into the floor and is removed
