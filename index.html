@@ -1102,8 +1102,8 @@ function grinFaceTex(){
     const ex=fx+s*.053*W,ey=Hh*.41,gr=g.createRadialGradient(ex,ey,2,ex,ey,40);gr.addColorStop(0,'rgba(10,5,5,.95)');gr.addColorStop(.45,'rgba(40,20,22,.6)');gr.addColorStop(1,'rgba(60,40,40,0)');
     g.fillStyle=gr;g.beginPath();g.ellipse(ex,ey,40,22,s*.25,0,7);g.fill()}
   // split, raw lips along the whole smile
-  g.strokeStyle='rgba(90,12,14,.95)';g.lineWidth=30;g.beginPath();for(let a=-1.2;a<=1.2;a+=.02){a===-1.2?g.moveTo(xAt(a),yAt(a)):g.lineTo(xAt(a),yAt(a))}g.stroke();
-  g.strokeStyle='rgba(20,0,0,1)';g.lineWidth=12;g.stroke();
+  g.strokeStyle='rgba(48,10,9,.9)';g.lineWidth=15;g.beginPath();for(let a=-1.2;a<=1.2;a+=.02){a===-1.2?g.moveTo(xAt(a),yAt(a)):g.lineTo(xAt(a),yAt(a))}g.stroke();
+  g.strokeStyle='rgba(8,0,0,1)';g.lineWidth=7;g.stroke();
   for(let i=0;i<60;i++){const a=(Math.random()*2-1)*1.15;g.strokeStyle='rgba(140,30,30,.5)';g.lineWidth=1;g.beginPath();g.moveTo(xAt(a),yAt(a)-16);g.lineTo(xAt(a)+(Math.random()-.5)*4,yAt(a)-24);g.stroke()}
   return tex(cv,true);
 }
@@ -1192,7 +1192,7 @@ const grinner=(()=>{
    for(let i=0;i<P.count;i++){v.fromBufferAttribute(P,i);
     const a=Math.atan2(v.x,v.z),A=Math.abs(a),y=v.y,w=a*.19;let d=0;  // w: roughly metres across the face
     for(const s of[-1,1]){const ws=(a-s*.33)*.19;
-      d-=.034*G(ws,.032)*G(y-.075,.032);                                  // deep eye sockets
+      d-=.046*G(ws,.03)*G(y-.075,.03);                                    // deep eye sockets
       d+=.006*G(Math.hypot(ws,(y-.075)*.9)-.04,.006);                     // a hard rim around each socket
       d+=.017*G((a-s*.56)*.19,.028)*G(y-.025,.022);                       // sharp, high cheekbones
       d-=.024*G((a-s*.62)*.19,.034)*G(y+.1,.04);                          // hollow cheeks under them
@@ -1224,21 +1224,22 @@ const grinner=(()=>{
   for(let i=0;i<NC;i++){const q=i*2;idx.push(q,q+1,q+2,q+1,q+3,q+2)}
   cavGeo.setIndex(idx);cavGeo.setAttribute('position',new THREE.BufferAttribute(cavPos,3));
   const cav=new THREE.Mesh(cavGeo,new THREE.MeshBasicMaterial({color:0x000000,side:THREE.DoubleSide}));cav.frustumCulled=false;hc.add(cav);
-  const gumMat=new THREE.MeshStandardMaterial({color:0x4a0a0c,roughness:.4,emissive:0x0a0000});
+  const gumMat=new THREE.MeshStandardMaterial({color:0x220405,roughness:.3}); // dark, wet, raw
   // teeth: a lathe-turned shape (narrow root, fat crown, sharp point), squashed and bent differently each time
   const toothGeo=new THREE.LatheGeometry([[0,0],[.008,0],[.012,.012],[.013,.026],[.009,.044],[.003,.058],[0,.062]].map(([x,y])=>new THREE.Vector2(x,y)),7);
-  const toothMat=new THREE.MeshStandardMaterial({color:0x37332c,roughness:.7,emissive:0x040302}); // dull, so the flashlight doesn't flare off them
+  const toothMat=new THREE.MeshStandardMaterial({color:0x4a453b,roughness:.55,emissive:0x030201}); // dull, so the flashlight doesn't flare off them
   const jaw=upper=>{const j=new THREE.Group();hc.add(j);
     const yf=upper?a=>lipY(a)+.006:a=>lowY(a)-.006;
-    j.add(new THREE.Mesh(new THREE.TubeGeometry(curve(yf),80,.011,8),gumMat));
+    const gum=new THREE.Mesh(new THREE.TubeGeometry(curve(yf),80,.0065,8),gumMat);gum.scale.set(.96,1,.96);j.add(gum); // tucked in, behind the lip line
     // five rows, each further back and smaller, like a shark's: you see more of them as it opens
-    const N=27,rows=[[1.0,0,1],[.965,.5,.85],[.93,.25,.7],[.89,.75,.55],[.85,.4,.45]],im=new THREE.InstancedMesh(toothGeo,toothMat,N*rows.length);
+    const N=17,rows=[[1.0,upper?0:.5,1.15],[.93,.25,.8],[.87,.75,.6]],im=new THREE.InstancedMesh(toothGeo,toothMat,N*rows.length);
     const o=new THREE.Object3D(),col=new THREE.Color();let k=0;
     for(const[out,shift,rs]of rows)for(let i=0;i<N;i++){const a=-1.12+2.24*(i+shift)/(N-1);if(a>1.12)continue;
       o.position.copy(onHead(a,yf(a),out));
-      const fang=out===1&&i%6===2,sz=(fang?1.7:.55+Math.random()*.7)*rs*(1-.35*U(a));
+      const fang=out===1&&i%4===1,sz=(fang?1.55:.85+Math.random()*.45)*rs*(1-.3*U(a));
       o.rotation.set((upper?Math.PI:0)+(Math.random()-.5)*.5+(upper?-1:1)*.25*(1-out)*8,a,(Math.random()-.5)*.5); // inner rows rake backward
-      o.scale.set(sz*(.6+Math.random()*.6),sz*(1+Math.random()*.6),sz*(.6+Math.random()*.4));
+      const gap=.05*(1-U(a))+.035,sy=Math.min(sz*(1+Math.random()*.35),.4*gap/.062); // shorter than half the opening, so a black slit stays open between the rows
+      o.scale.set(sz*(.55+Math.random()*.25),sy,sz*(.55+Math.random()*.25)); // narrow: each one reads as a point
       o.updateMatrix();im.setMatrixAt(k,o.matrix);
       col.setRGB(.9+Math.random()*.1,.82+Math.random()*.1,.6+Math.random()*.2);if(Math.random()<.2)col.multiplyScalar(.5); // stained, rotten, uneven
       im.setColorAt(k++,col)}
@@ -1260,10 +1261,12 @@ const grinner=(()=>{
       for(let j=0;j<8;j++){x+=(64-x)*.12+(Math.random()-.5)*14;y+=(128-y)*.12+(Math.random()-.5)*14;g.lineTo(x,y)}g.stroke()}
     const gr=g.createRadialGradient(64,128,0,64,128,26);gr.addColorStop(0,'#000');gr.addColorStop(.12,'#000');gr.addColorStop(.2,'#3a3520');gr.addColorStop(.8,'#1b1a10');gr.addColorStop(1,'rgba(30,28,18,0)');
     g.fillStyle=gr;g.beginPath();g.arc(64,128,26,0,7);g.fill();return tex(c,true)})();
-  const eyeMatW=new THREE.MeshStandardMaterial({map:eyeTex,color:0x3a3530,roughness:.35});
+  const eyeMatW=new THREE.MeshBasicMaterial({color:0x000000}); // black and empty: nothing reflects from them
   for(const s of[-1,1]){const p=onHead(s*.33,.075,.86);
-    const e=mk(new THREE.SphereGeometry(.024,20,16),eyeMatW,p.x,p.y,p.z,hc);e.rotation.y=s*-.12;
-  }
+    const e=mk(new THREE.SphereGeometry(.026,20,16),eyeMatW,p.x,p.y,p.z*.97,hc);
+    mk(new THREE.SphereGeometry(.0028,6,6),new THREE.MeshBasicMaterial({color:0x8a8478}),p.x+s*-.004,p.y+.005,p.z*.97+.024,hc)} // a pinprick of light deep in each pit
+  // a faint warm light from below the chin: underlighting, so the face isn't flat in the flashlight
+  const under=new THREE.PointLight(0xff7a55,.6,.6,2);under.position.set(0,-.28,.42);hc.add(under);
   scene.add(g);
   return{g,body,hg,hc,head,upperJaw,lowerJaw,setCav,limbs:[legL,legR,armL,armR],curls,x:0,z:0,vx:0,vz:1,open:0,acc:0,teleT:0,unseenT:9,on:false,snd:null};
 })();
