@@ -361,7 +361,19 @@ function chooseTonight(){
 const nightMul=()=>1+.08*(night-1); // the main creature gets 8% faster every night
 
 // ---------- MONSTER ----------
-const skin=new THREE.MeshStandardMaterial({color:0x6f6a60,roughness:.55});
+function skinTex(){const[c,g]=canvas(256);g.fillStyle='#7a7366';g.fillRect(0,0,256,256);
+  for(let i=0;i<260;i++){const x=Math.random()*256,y=Math.random()*256,r=4+Math.random()*26;g.fillStyle=`rgba(${40+Math.random()*50|0},${25+Math.random()*30|0},${20+Math.random()*25|0},${.08+Math.random()*.18})`;g.beginPath();g.arc(x,y,r,0,7);g.fill()} // bruises and rot
+  g.lineCap='round';for(let i=0;i<40;i++){let x=Math.random()*256,y=Math.random()*256;g.strokeStyle=`rgba(${70+Math.random()*50|0},10,20,${.25+Math.random()*.35})`;g.lineWidth=.6+Math.random()*1.6;g.beginPath();g.moveTo(x,y);
+    for(let k=0;k<7;k++){x+=(Math.random()-.5)*30;y+=(Math.random()-.5)*30;g.lineTo(x,y)}g.stroke()} // veins
+  for(let i=0;i<14;i++){const x=Math.random()*256,y=Math.random()*256;g.fillStyle='rgba(60,4,6,.55)';g.beginPath();g.ellipse(x,y,2+Math.random()*4,6+Math.random()*16,0,0,7);g.fill()} // old blood runs down
+  return tex(c,true)}
+const skinMap=skinTex();skinMap.wrapS=skinMap.wrapT=THREE.RepeatWrapping;
+const skin=new THREE.MeshStandardMaterial({color:0x8d877c,map:skinMap,roughness:.35,metalness:0,envMapIntensity:.2}); // wet, mottled, veined
+const toothMat=new THREE.MeshStandardMaterial({color:0x8f8466,roughness:.5});
+const gumMat=new THREE.MeshStandardMaterial({color:0x3a0608,roughness:.4});
+// a jagged row of n teeth along x (width w), pointing down (dir=-1) or up (dir=1)
+function teethRow(parent,n,w,x,y,z,len,dir){for(let i=0;i<n;i++){const t=new THREE.Mesh(new THREE.ConeGeometry(.011+Math.random()*.008,len*(.55+Math.random()*.7),4),toothMat);
+  t.position.set(x-w/2+w*(i+.5)/n,y+dir*len*.3,z+(Math.random()-.5)*.01);t.rotation.set(dir<0?Math.PI:0,0,(Math.random()-.5)*.35);parent.add(t)}}
 const dark=new THREE.MeshStandardMaterial({color:0x0a0a0a,roughness:1});
 const mouthMat=new THREE.MeshBasicMaterial({color:0x000000});
 const eyeMat=new THREE.MeshBasicMaterial({color:0xff1100});
@@ -389,8 +401,15 @@ function makeMonster(tint){
   hg.position.set(0,2.43,0);pose.add(hg);
   add(new THREE.CylinderGeometry(.045,.07,.26,6),sk,0,.08,0,hg);              // neck
   const head=add(new THREE.SphereGeometry(.3,16,16),sk,0,.34,0,hg);head.scale.set(.85,1.25,.9);
-  const mouth=add(new THREE.BoxGeometry(.22,.1,.05),mouthMat,0,.19,.27,hg);
-  for(const s of[-1,1]){const e=new THREE.Mesh(new THREE.SphereGeometry(.05,8,8),em);e.position.set(s*.1,.41,.25);hg.add(e)}
+  head.rotation.z=.32; // the neck is broken: the head hangs to one side
+  // the jaw hangs unhinged, far too low, packed with crooked teeth
+  const mouth=add(new THREE.BoxGeometry(.2,.34,.06),mouthMat,0,.1,.26,hg);
+  add(new THREE.BoxGeometry(.23,.035,.07),gumMat,0,.27,.27,hg);add(new THREE.BoxGeometry(.21,.035,.07),gumMat,0,-.07,.27,hg);
+  teethRow(hg,11,.2,0,.255,.3,.07,-1);teethRow(hg,10,.18,0,-.055,.3,.06,1);
+  add(new THREE.SphereGeometry(.13,10,8),sk,0,-.11,.17,hg).scale.set(1,.45,.8); // the dropped chin
+  for(const s of[-1,1]){const so=add(new THREE.SphereGeometry(.068,10,8),mouthMat,s*.1,.43,.235,hg);so.scale.z=.5; // sunken black sockets
+    const e=new THREE.Mesh(new THREE.SphereGeometry(.018,8,8),em);e.position.set(s*.1+s*.012,.425,.27);hg.add(e)} // pinprick pupils
+  for(let i=0;i<9;i++)add(new THREE.SphereGeometry(.04,6,6),sk,0,2.38-i*.12,-.17).scale.set(1,.7,.8); // spine pushing through the back
   if(!tint||!tint.noLight){const mLight=new THREE.PointLight(tint?tint.light:0xff0000,tint?1.2:.6,tint?4:3,2);mLight.position.set(0,.36,.5);hg.add(mLight)}
   m.userData={head,mouth,pose,hg,limbs:{legL,legR,armL,armR},watchedT:0,active:true,speedMul:1,life:Infinity,sinkT:0,
     ceil:0,ceilTarget:0,switchT:3+Math.random()*5,walkT:0,skitT:0,breathT:2+Math.random()*3};
@@ -956,7 +975,7 @@ function chase(o,speed,dt,tx,tz){
   const vx=tx-o.x,vz=tz-o.z,vl=Math.hypot(vx,vz)||1,st=Math.min(vl,speed*dt);o.x+=vx/vl*st;o.z+=vz/vl*st;o.vx=vx/vl;o.vz=vz/vl;return st}
 
 // ---- 1. THE WALKER: nothing there but footsteps (and wet prints where the light catches them). If it reaches you, you go blind. ----
-function footTex(){const[c,g]=canvas(64);g.fillStyle='rgba(8,2,1,1)';
+function footTex(){const[c,g]=canvas(64);g.fillStyle='rgba(40,2,2,1)';
   g.beginPath();g.ellipse(32,42,9,17,0,0,7);g.fill();
   for(let i=0;i<4;i++){g.beginPath();g.ellipse(21+i*7,13+Math.abs(i-1.5)*2.5,3.2,4.2,0,0,7);g.fill()}return tex(c,true)}
 const printMat=new THREE.MeshStandardMaterial({map:footTex(),transparent:true,roughness:.9,metalness:0,envMapIntensity:0,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-3}); // matte, so the flashlight can't make them glow
@@ -984,16 +1003,18 @@ const crawler=(()=>{const g=new THREE.Group(),body=new THREE.Group();g.add(body)
   const hide=new THREE.MeshStandardMaterial({color:0x35302b,roughness:.6});
   const mk=(geo,mt,x,y,z,p=body)=>{const o=new THREE.Mesh(geo,mt);o.position.set(x,y,z);o.castShadow=true;p.add(o);return o};
   mk(new THREE.SphereGeometry(.3,12,10),hide,0,0,0).scale.set(.75,1.6,.42);
-  const head=mk(new THREE.SphereGeometry(.2,12,10),skin,0,.58,.05);head.scale.set(1,1.1,.8);
-  const mouth=mk(new THREE.BoxGeometry(.14,.05,.04),mouthMat,0,.49,.2);
-  for(let i=0;i<6;i++)mk(new THREE.SphereGeometry(.024,6,6),eyeMat,(i%3-1)*.07,i<3?.66:.6,.18); // six little eyes
+  const face=new THREE.MeshStandardMaterial({color:0xb8ab98,map:skinMap,roughness:.3}); // a pale, almost human face
+  const head=mk(new THREE.SphereGeometry(.2,14,12),face,0,.58,.05);head.scale.set(1,1.2,.8);
+  const mouth=mk(new THREE.BoxGeometry(.26,.08,.04),mouthMat,0,.48,.2); // a grin stretched ear to ear
+  teethRow(body,13,.25,0,.515,.215,.045,-1);teethRow(body,12,.23,0,.445,.215,.04,1);
+  for(let i=0;i<8;i++)mk(new THREE.SphereGeometry(i<2?.032:.017,6,6),eyeMat,i<2?(i?.075:-.075):(Math.random()-.5)*.26,i<2?.64:.6+Math.random()*.15,.19); // two eyes, and too many more
   const legs=[];
-  for(let i=0;i<6;i++){const side=i<3?-1:1,row=i%3,piv=new THREE.Group();piv.position.set(side*.15,.3-row*.3,0);body.add(piv);
+  for(let i=0;i<8;i++){const side=i<4?-1:1,row=i%4,piv=new THREE.Group();piv.position.set(side*.15,.36-row*.24,0);body.add(piv);
     const a=new THREE.Mesh(new THREE.CylinderGeometry(.025,.018,.55,5),skin);a.rotation.z=Math.PI/2;a.position.x=side*.27;a.castShadow=true;piv.add(a);
     const k=new THREE.Group();k.position.x=side*.54;k.rotation.y=side*.9;piv.add(k); // knees bend back so the feet grip the wall
     const b=new THREE.Mesh(new THREE.CylinderGeometry(.018,.005,.5,5),skin);b.rotation.z=Math.PI/2;b.position.x=side*.25;b.castShadow=true;k.add(b);
     legs.push(piv)}
-  const eye=new THREE.PointLight(0xff2200,.5,2.5,2);eye.position.set(0,.62,.4);body.add(eye);
+  const eye=new THREE.PointLight(0xff2200,.5,3,2);eye.position.set(0,.62,.7);body.add(eye);
   scene.add(g);
   return{g,body,head,mouth,legs,base:{x:0,z:0},wall:[1,0],pos:new THREE.Vector3(),walkT:0,attack:false,tickT:0,tilt:0}})();
 const wallDirs=(c,r)=>[[1,0],[-1,0],[0,1],[0,-1]].filter(([dc,dr])=>isWall(c+dc,r+dr));
@@ -1035,12 +1056,23 @@ function crawlerDeath(dt){
 }
 
 // ---- 3. THE MOUSE: completely harmless. Every step it takes sounds like thunder. ----
-const mouse=(()=>{const g=new THREE.Group(),fur=new THREE.MeshStandardMaterial({color:0x2a2420,roughness:1}),pink=new THREE.MeshStandardMaterial({color:0x5a3c38,roughness:1,side:THREE.DoubleSide}); // dark, so the flashlight doesn't blow it out
-  const b=new THREE.Mesh(new THREE.SphereGeometry(.06,10,8),fur);b.scale.set(1,.8,1.7);b.position.y=.05;g.add(b);
-  const h=new THREE.Mesh(new THREE.SphereGeometry(.035,8,8),fur);h.position.set(0,.06,.11);g.add(h);
-  for(const s of[-1,1]){const e=new THREE.Mesh(new THREE.CircleGeometry(.02,8),pink);e.position.set(s*.028,.1,.1);g.add(e)}
-  const tail=new THREE.Mesh(new THREE.CylinderGeometry(.004,.002,.18,4),pink);tail.rotation.x=Math.PI/2.2;tail.position.set(0,.03,-.18);g.add(tail);
-  g.traverse(o=>{if(o.isMesh)o.castShadow=true});scene.add(g);
+const mouse=(()=>{const g=new THREE.Group(),fur=new THREE.MeshStandardMaterial({color:0x4a3d33,roughness:1}),belly=new THREE.MeshStandardMaterial({color:0x6e6058,roughness:1}),
+    pink=new THREE.MeshStandardMaterial({color:0x7a4a48,roughness:1,side:THREE.DoubleSide}),bead=new THREE.MeshStandardMaterial({color:0x050505,roughness:.15}),shine=new THREE.MeshBasicMaterial({color:0x777777}); // muted, so the flashlight doesn't blow it out
+  const m=(geo,mt,x,y,z)=>{const o=new THREE.Mesh(geo,mt);o.position.set(x,y,z);g.add(o);return o};
+  m(new THREE.SphereGeometry(.06,14,10),fur,0,.055,0).scale.set(1.05,.85,1.45); // round little body
+  m(new THREE.SphereGeometry(.045,12,8),belly,0,.04,.02).scale.set(1,.7,1.3);
+  const h=m(new THREE.SphereGeometry(.045,14,10),fur,0,.075,.095);h.scale.set(1,.95,1.1); // big head
+  for(const s of[-1,1]){
+    m(new THREE.CircleGeometry(.032,14),fur,s*.04,.125,.085).rotation.y=s*-.25; // big round ears
+    m(new THREE.CircleGeometry(.022,14),pink,s*.04,.125,.087).rotation.y=s*-.25;
+    m(new THREE.SphereGeometry(.011,10,8),bead,s*.02,.088,.135); // shiny black bead eyes
+    m(new THREE.SphereGeometry(.003,6,6),shine,s*.02+.004,.093,.145);
+    for(const a of[-.25,0,.25]){const w=m(new THREE.CylinderGeometry(.0007,.0007,.06,3),shine,s*.03,.068+a*.02,.145);w.rotation.z=Math.PI/2+s*a} // whiskers
+    m(new THREE.SphereGeometry(.012,8,6),pink,s*.035,.008,.07); // little paws
+  }
+  m(new THREE.SphereGeometry(.008,8,6),pink,0,.074,.142); // pink nose
+  const tail=new THREE.Mesh(new THREE.TorusGeometry(.08,.004,4,16,Math.PI*1.2),pink);tail.rotation.set(Math.PI/2,0,Math.PI*.4);tail.position.set(.05,.03,-.12);g.add(tail); // curly tail
+  g.scale.setScalar(1.6);g.traverse(o=>{if(o.isMesh)o.castShadow=true});scene.add(g);
   return{g,x:0,z:0,vx:0,vz:1,tx:0,tz:0,pause:0,stepT:0}})();
 function resetMouse(){const c=randCell(4);mouse.x=mouse.tx=c[0]*CELL;mouse.z=mouse.tz=c[1]*CELL;mouse.pause=6}
 function updateMouse(dt){
@@ -1469,7 +1501,7 @@ function updateCreatures(dt,now,closed){
   if(crawler.on&&roamTick('crawler',dt,P(crawler.pos.x,crawler.pos.z),crawler.attack,resetCrawler,v=>crawler.g.visible=v))updateCrawler(dt,now,closed);
   else if(crawler.on)crawler.g.visible=roam.crawler.here;
   if(state!=='play')return;
-  if(grinner.on&&roamTick('grinner',dt,P(grinner.x,grinner.z),grinner.unseenT<3,resetGrinner,v=>{grinner.g.visible=v;if(!v&&grinner.snd)grinner.snd.g.gain.value=0}))updateGrinner(dt,now,closed);
+  if(grinner.on&&roamTick('grinner',dt,P(grinner.x,grinner.z),grinner.unseenT<3,resetGrinner,v=>{grinner.g.visible=v;if(!v){musicStop(.3);if(grinner.snd){const g=grinner.snd.g.gain;g.cancelScheduledValues(ac.currentTime);g.setTargetAtTime(0,ac.currentTime,.05)}}}))updateGrinner(dt,now,closed);
   else if(grinner.on)grinner.g.visible=roam.grinner.here;
   if(state!=='play')return;
   updateMouse(dt);
@@ -1520,7 +1552,7 @@ function loop(t=0){
     darkV=1-Math.exp(-Math.max(0,strain-.3)*1.15);
     if(darkV>.45&&!strainWarned){strainWarned=true;say('Your eyes are drying out… blink to see.',2.5)}
     if(strain<.2)strainWarned=false;
-    tinnGain.gain.setTargetAtTime(Math.max(0,darkV-.2)*.03,ac.currentTime,.2);
+    tinnGain.gain.setTargetAtTime(closed?0:Math.max(0,darkV-.2)*.03,ac.currentTime,closed?.03:.2); // cuts out the moment you blink
     lidV+=((closed?1:0)-lidV)*Math.min(1,dt*18);lid.style.opacity=Math.max(lidV,blindK*.97);
     strainBar.style.width=Math.min(100,darkV*100)+'%';
     eyesEl.textContent=useCam?(eye.face?(closed?'eyes: CLOSED':'eyes: open')+(eye.err!=null?` · gaze error ~${(eye.err*50).toFixed(0)}%${eye.mode==='3d'?' · head-compensated':''}${eye.l2geom?` · deep model ${eye.fuse?'ON':'off'} (G)`:L2.status!=='off'?` · deep model ${L2.status}`:''} · C = recalibrate`:''):'no face detected — it can move!'):'eyes: '+(closed?'CLOSED':'open')+' (SPACE)';
