@@ -51,7 +51,7 @@ Every game is a run of nights. Each night is a **new random maze**, with the lig
 
 **Finding the lights with your eyes:** your flashlight turns colder (bluer) when your eyes point toward the nearest cold light, even through walls. Keep your eyes shut for about half a second and a blue glow on the inside of your eyelids shows which way it is, with a faint chime from there. Closing your eyes lets the creature move, so every hint costs you. Once you have all four lights, both hints point to the exit in red.
 
-**Mini map:** the bottom-left corner holds a map that only shows where you've already been, plus any lights you've passed. It's nearly invisible until you look straight at it (or hold Q), then stays readable for about 2.5 seconds after you look away. And since your eyes aim the flashlight, reading it points your light away from whatever is coming.
+**Mini map:** the bottom-left corner holds a map that only shows where you've already been, plus any lights you've passed. It's nearly invisible until you look straight at it (without a camera, hold M or Q; a small label above the map reminds you), then stays readable for about 2.5 seconds after you look away. And since your eyes aim the flashlight, reading it points your light away from whatever is coming.
 
 ## How the eye tracking works
 

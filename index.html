@@ -28,6 +28,7 @@ button:hover{background:#400}
 #sense{position:fixed;width:36vmin;height:36vmin;transform:translate(-50%,-50%);border-radius:50%;background:radial-gradient(circle,rgba(120,175,255,.6),rgba(60,110,255,0) 65%);z-index:7;pointer-events:none;opacity:0}
 #sense.exit{background:radial-gradient(circle,rgba(255,110,80,.6),rgba(255,40,20,0) 65%)}
 #paused{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;background:rgba(0,0,0,.82);z-index:11;cursor:pointer;font-family:inherit}
+#mapkey{position:fixed;left:10px;bottom:calc(min(34vmin,300px) + 12px);z-index:6;font-size:13px;color:#b08a8a;text-shadow:0 0 4px #000,0 0 2px #000;letter-spacing:1px;pointer-events:none;display:none}
 #minimap{position:fixed;left:6px;bottom:6px;width:min(34vmin,300px);height:min(34vmin,300px);z-index:6;opacity:.06;pointer-events:none;border:1px solid #300;image-rendering:pixelated;display:none}
 </style></head>
 <body>
@@ -35,7 +36,7 @@ button:hover{background:#400}
   <h1>DON'T BLINK</h1>
   <p>It only moves when you aren't looking at it.<br>Your <b>eyes</b> aim the flashlight. When you <b>blink</b>, it rushes you.<br>
   The longer you keep your eyes open, the darker the world gets, until you choose to blink.<br>It can climb up to the ceiling, so look up. Collect the <span style="color:#6cf">4 cold lights</span>, then find the exit.<br>It isn't the only thing down here. Listen for footsteps, don't stand still near the walls, and never stare at anything that smiles.<br>Every night is a new maze, and every escape leads to a worse night.</p>
-  <p style="font-size:14px;color:#888">WASD move · mouse look (click to lock) · webcam tracks your gaze and blinks<br>No webcam? Hold SPACE to close your eyes; the flashlight follows the mouse centre.<br>Your map is in the bottom-left corner and only shows where you've been. Look at it (or hold Q) to read it, but your light goes with your eyes.</p>
+  <p style="font-size:14px;color:#888">WASD move · mouse look (click to lock) · webcam tracks your gaze and blinks<br>No webcam? Hold SPACE to close your eyes, hold M (or Q) to read the map; the flashlight follows the mouse centre.<br>Your map is in the bottom-left corner and only shows where you've been. Look at it (or hold Q) to read it, but your light goes with your eyes.</p>
   <div><button id="btnEye">Play with eye tracking</button><button id="btnNo">Play without camera</button></div>
   <div id="status"></div>
 </div>
@@ -48,6 +49,7 @@ button:hover{background:#400}
 <div id="paused"><div style="font-size:42px;letter-spacing:8px;color:#b00;text-shadow:0 0 18px #f00">PAUSED</div><div style="margin-top:14px;color:#aaa">It is waiting for you. Click to carry on.</div></div>
 <div id="sense"></div>
 <canvas id="minimap" width="300" height="300"></canvas>
+<div id="mapkey">hold M for map</div>
 <div id="calib"><div id="ctxt"></div><div id="cdot"></div></div>
 
 <script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}</script>
@@ -934,7 +936,7 @@ function endGame(win){ // deathMsg (set by whatever got you) replaces the defaul
     lines=`${deathMsg||'It was right in front of you the whole time.'}<br><br>You died on night ${night}. Run score <b>${runScore}</b> · Best ${best}`;
   }
   setTimeout(()=>{
-    ov.style.display='flex';document.getElementById('minimap').style.display='none';
+    ov.style.display='flex';document.getElementById('minimap').style.display='none';document.getElementById('mapkey').style.display='none';
     ov.querySelector('h1').textContent=win?`NIGHT ${night} SURVIVED`:killer===grinner?'YOU LOOKED':killer===crawler?'YOU STOOD STILL':'YOU BLINKED';
     ov.querySelector('p').innerHTML=lines;
     document.getElementById('btnEye').textContent=(win?`Night ${night+1}`:'Start again')+' (eye tracking)';
@@ -1479,7 +1481,7 @@ async function begin(cam){
   night=nextNight;if(night===1)runScore=0;
   if(cam)startL2CS(); // loads in the background while the face is found
   if(cam&&!landmarker){try{await startTracking()}catch(e){console.error(e);document.getElementById('status').textContent='Eye tracking failed ('+e.message+'). Use "Play without camera".';return}}
-  reset();document.getElementById('overlay').style.display='none';document.getElementById('minimap').style.display='block';
+  reset();document.getElementById('overlay').style.display='none';document.getElementById('minimap').style.display='block';document.getElementById('mapkey').style.display=useCam?'none':'block'; // no camera: say which key shows the map
   if(cam&&!eye.model){state='calib';await calibrate()}
   state='play';t0=performance.now();audioBack();
   renderer.domElement.requestPointerLock()?.catch?.(()=>{});
@@ -1527,7 +1529,7 @@ function loop(t=0){
     camera.position.set(player.x+(Math.random()-.5)*shake,1.65+bob+(Math.random()-.5)*shake,player.z);
     camera.rotation.set(player.pitch,player.yaw,0,'YXZ');camera.updateMatrixWorld();
     // gaze-driven flashlight
-    if(useCam){aim.set(eye.gx,eye.gy);gazeEl.style.left=((aim.x+1)/2*innerWidth)+'px';gazeEl.style.top=((1-aim.y)/2*innerHeight)+'px'}else if(keysDown.KeyQ)aim.set(-.88,-.82);else aim.set(0,0);
+    if(useCam){aim.set(eye.gx,eye.gy);gazeEl.style.left=((aim.x+1)/2*innerWidth)+'px';gazeEl.style.top=((1-aim.y)/2*innerHeight)+'px'}else if(keysDown.KeyQ||keysDown.KeyM)aim.set(-.88,-.82);else aim.set(0,0);
     updateMinimap(dt,!closed&&aim.x<-.45&&aim.y<-.35); // the corner the (bigger) map sits in
     const dir=new THREE.Vector3(aim.x,aim.y,.5).unproject(camera).sub(camera.position).normalize();
     flash.position.copy(camera.position).addScaledVector(new THREE.Vector3(.2,-.25,0).applyQuaternion(camera.quaternion),1);
