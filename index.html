@@ -933,7 +933,7 @@ function chase(o,speed,dt,tx,tz){
 function footTex(){const[c,g]=canvas(64);g.fillStyle='rgba(25,6,4,.95)';
   g.beginPath();g.ellipse(32,42,9,17,0,0,7);g.fill();
   for(let i=0;i<4;i++){g.beginPath();g.ellipse(21+i*7,13+Math.abs(i-1.5)*2.5,3.2,4.2,0,0,7);g.fill()}return tex(c,true)}
-const printMat=new THREE.MeshStandardMaterial({map:footTex(),transparent:true,roughness:.15,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-3});
+const printMat=new THREE.MeshStandardMaterial({map:footTex(),transparent:true,roughness:.9,metalness:0,envMapIntensity:0,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-3}); // matte, so the flashlight can't make them glow
 const prints=[];let printI=0;
 for(let i=0;i<18;i++){const p=new THREE.Mesh(new THREE.PlaneGeometry(.2,.36),printMat.clone());p.visible=false;p.receiveShadow=true;p.userData.age=0;scene.add(p);prints.push(p)}
 const walker={x:0,z:0,vx:0,vz:1,stepD:0,side:1,wait:0};
@@ -1009,7 +1009,7 @@ function crawlerDeath(dt){
 }
 
 // ---- 3. THE MOUSE: completely harmless. Every step it takes sounds like thunder. ----
-const mouse=(()=>{const g=new THREE.Group(),fur=new THREE.MeshStandardMaterial({color:0x6b625a,roughness:.9}),pink=new THREE.MeshStandardMaterial({color:0xc89a8a,side:THREE.DoubleSide});
+const mouse=(()=>{const g=new THREE.Group(),fur=new THREE.MeshStandardMaterial({color:0x2a2420,roughness:1}),pink=new THREE.MeshStandardMaterial({color:0x5a3c38,roughness:1,side:THREE.DoubleSide}); // dark, so the flashlight doesn't blow it out
   const b=new THREE.Mesh(new THREE.SphereGeometry(.06,10,8),fur);b.scale.set(1,.8,1.7);b.position.y=.05;g.add(b);
   const h=new THREE.Mesh(new THREE.SphereGeometry(.035,8,8),fur);h.position.set(0,.06,.11);g.add(h);
   for(const s of[-1,1]){const e=new THREE.Mesh(new THREE.CircleGeometry(.02,8),pink);e.position.set(s*.028,.1,.1);g.add(e)}
