@@ -418,6 +418,11 @@ const keysDown={};
 addEventListener('keydown',e=>{keysDown[e.code]=true;if(e.code==='Space')e.preventDefault()});
 addEventListener('keyup',e=>keysDown[e.code]=false);
 // any click anywhere takes the mouse back (overlays used to swallow the click); a short message says so when it's lost
+// leaving the game (another tab, another window, minimised) silences it at once; coming back brings the sound back
+function audioAway(){if(ac&&ac.state==='running')ac.suspend()}
+function audioBack(){if(ac&&ac.state==='suspended'&&!document.hidden&&document.hasFocus()&&(state==='play'||state==='dying'))ac.resume()}
+document.addEventListener('visibilitychange',()=>document.hidden?audioAway():audioBack());
+addEventListener('blur',audioAway);addEventListener('focus',audioBack);
 let lockAsk=0;
 addEventListener('mousedown',()=>{if(state==='play'&&document.pointerLockElement!==renderer.domElement&&performance.now()-lockAsk>300){lockAsk=performance.now();renderer.domElement.requestPointerLock()?.catch?.(()=>{})}});
 document.addEventListener('pointerlockchange',()=>{if(state==='play'&&!document.pointerLockElement)say('Mouse released: click to look around again.',3)});
@@ -1453,13 +1458,13 @@ async function begin(cam){
   if(cam&&!landmarker){try{await startTracking()}catch(e){console.error(e);document.getElementById('status').textContent='Eye tracking failed ('+e.message+'). Use "Play without camera".';return}}
   reset();document.getElementById('overlay').style.display='none';document.getElementById('minimap').style.display='block';
   if(cam&&!eye.model){state='calib';await calibrate()}
-  state='play';t0=performance.now();
+  state='play';t0=performance.now();audioBack();
   renderer.domElement.requestPointerLock()?.catch?.(()=>{});
   say(`NIGHT ${night}`+(tonight.length?' · '+tonight.map(x=>NIGHT_HINT[x]).join(' '):'')+(night===1?(cam?' Find the 4 cold lights.':' Hold SPACE to close your eyes.'):''),5);
 }
 addEventListener('keydown',async e=>{
   if(e.code==='KeyG'&&eye.l2geom){eye.fuse=!eye.fuse;say(eye.fuse?'Deep gaze model ON':'Deep gaze model OFF (iris only)',1.5)}
-  if(e.code==='KeyC'&&useCam&&landmarker&&state==='play'){state='calib';document.exitPointerLock();await calibrate();state='play';t0+=0}
+  if(e.code==='KeyC'&&useCam&&landmarker&&state==='play'){state='calib';document.exitPointerLock();await calibrate();state='play';t0+=0;audioBack()}
 });
 document.getElementById('btnEye').onclick=()=>begin(true);
 document.getElementById('btnNo').onclick=()=>begin(false);
@@ -1599,11 +1604,12 @@ function loop(){
   }
   if(msgT>0){msgT-=dt;if(msgT<=0)msgEl.style.opacity=0}
   updateLamps(now);updateDust(now,dt);
-  if(ac){updateListener();if(state!=='play'){tinnGain.gain.setTargetAtTime(0,ac.currentTime,.1);musicStop(.4);senseEl.style.opacity=0}} // the strain ringing only plays while you're playing
+  if(ac){updateListener();const live=state==='play'||state==='dying';master.gain.setTargetAtTime(live?.9:0,ac.currentTime,live?.05:.5); // the drones, hums and hisses loop forever: fade everything out off the play screen
+    if(state!=='play'){tinnGain.gain.setTargetAtTime(0,ac.currentTime,.1);musicStop(.4);senseEl.style.opacity=0}} // the strain ringing only plays while you're playing
   lens.uniforms.uTime.value=now;lens.uniforms.uDark.value=state==='play'?Math.max(darkV,blindK):0;
   composer.render();
 }
 reset();camera.position.set(player.x,1.65,player.z);loop();
-if(new URLSearchParams(location.search).has('debug'))window.__dbg={grinner,crawler,walker,mouse,monster,player,setGrin,music,hal,spawnHallu,hallus,halluMat,keys,decoys,renderer,get state(){return state},MAP}; // for testing only
+if(new URLSearchParams(location.search).has('debug'))window.__dbg={grinner,crawler,walker,mouse,monster,player,setGrin,music,hal,spawnHallu,hallus,halluMat,keys,decoys,renderer,get ac(){return ac},get master(){return master},get state(){return state},MAP}; // for testing only
 </script>
 </body></html>
