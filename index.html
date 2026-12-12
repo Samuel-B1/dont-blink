@@ -1375,24 +1375,32 @@ const peripheral=sp=>Math.hypot((sp.x-aim.x)*camera.aspect,sp.y-aim.y); // how f
 function spawnHallu(){
   const o=hallus[Math.random()*hallus.length|0];
   for(let tries=0;tries<14;tries++){
-    const sx=(Math.random()*2-1)*.9;if(Math.abs(sx-aim.x)*camera.aspect<.8)continue; // well off to the side of your gaze
+    const sx=(Math.random()*2-1)*.9;if(Math.abs(sx-aim.x)*camera.aspect<1.1)continue; // well off to the side of your gaze
     const d=new THREE.Vector3(sx,0,.5).unproject(camera).sub(camera.position);d.y=0;d.normalize();
     ray.set(new THREE.Vector3(camera.position.x,1,camera.position.z),d);ray.far=12;
     const hit=ray.intersectObject(walls)[0],max=Math.min(9,(hit?hit.distance:12)-.6);if(max<2.5)continue;
     const p=camera.position.clone().addScaledVector(d,2.5+Math.random()*(max-2.5));
-    const sp=new THREE.Vector3(p.x,1.3,p.z).project(camera);if(sp.z>1||Math.abs(sp.x)>.95||peripheral(sp)<.8)continue;
+    const sp=new THREE.Vector3(p.x,1.3,p.z).project(camera);if(sp.z>1||Math.abs(sp.x)>.95||peripheral(sp)<1.15)continue;
     o.position.set(p.x,0,p.z);o.rotation.y=Math.atan2(player.x-p.x,player.z-p.z);o.visible=true;
-    Object.assign(hal,{obj:o,t:0,life:2+Math.random()*3,k:0,seen:false});return}
+    Object.assign(hal,{obj:o,t:0,life:2.5+Math.random()*3,k:0,go:false,ry:o.rotation.y,lean:o.children[0].rotation.z});return}
 }
 function updateHallu(dt,closed){
   if(!hal.obj){if(hal.n>=2)return;hal.next-=dt*(1+darkV*.6);if(hal.next<=0&&!closed){hal.next=70+Math.random()*110;if(Math.random()<.6){spawnHallu();if(hal.obj)hal.n++}}return} // more often as your eyes strain
-  const o=hal.obj;hal.t+=dt;
-  const sp=new THREE.Vector3(o.position.x,1.3,o.position.z).project(camera),off=peripheral(sp),looked=sp.z<1&&off<.5;
-  if(looked&&!hal.seen){hal.seen=true;sfx.whisper(o.position.clone().setY(1.6))}
-  const want=(hal.seen||hal.t>hal.life||closed)?0:Math.min(1,Math.max(0,(off-.5)/.35))*.8; // fades in at the edges, never where you're looking
-  hal.k+=(want-hal.k)*Math.min(1,dt*(want<hal.k?30:2.5));                          // creeps in slowly, vanishes instantly
-  halluMat.opacity=hal.k;halluEye.opacity=Math.min(1,hal.k*1.8);
-  if((hal.seen||hal.t>hal.life)&&hal.k<.02){o.visible=false;hal.obj=null}
+  const o=hal.obj,body=o.children[0];hal.t+=dt;
+  const sp=new THREE.Vector3(o.position.x,1.3,o.position.z).project(camera),off=sp.z<1?peripheral(sp):9;
+  // it starts to leave when its time is up, when you close your eyes, or as soon as your eyes drift toward it
+  if(!hal.go&&(hal.t>hal.life||closed||off<1.05)){hal.go=true;hal.mt=0;hal.mv=Math.random()*4|0;hal.side=Math.random()<.5?-1:1;
+    if(off<1.05)sfx.whisper(o.position.clone().setY(1.6))}
+  if(hal.go){hal.mt+=dt;const e=Math.min(1,hal.mt/.7),q=e*e*(3-2*e);                 // a small, quick movement before it's gone
+    if(hal.mv===0){o.position.x+=Math.cos(o.rotation.y)*hal.side*dt*.9;o.position.z-=Math.sin(o.rotation.y)*hal.side*dt*.9} // steps aside
+    else if(hal.mv===1)body.rotation.z=hal.lean+hal.side*.35*q;                        // tips over sideways
+    else if(hal.mv===2)o.rotation.y=hal.ry+hal.side*1.4*q;                             // turns away
+    else body.position.y=-.35*q}                                                        // sinks
+  // only ever half there, and only far from your gaze: invisible inside the inner view, fading in toward the edges
+  const edge=Math.min(1,Math.max(0,(off-.8)/.5)),want=(off<.8||closed)?0:edge*.42*(hal.go?1-Math.min(1,hal.mt/.7):1);
+  hal.k+=(want-hal.k)*Math.min(1,dt*(want<hal.k?(off<.8?40:6):2));                     // creeps in slowly; gone instantly if you look
+  halluMat.opacity=hal.k;halluEye.opacity=Math.min(1,hal.k*1.6);
+  if(hal.go&&(hal.mt>.75||off<.8)&&hal.k<.02){o.visible=false;body.rotation.z=hal.lean;body.position.y=0;hal.obj=null}
 }
 
 // ---- HINTS to the next cold light, through your eyes ----
