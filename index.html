@@ -104,7 +104,7 @@ const lens=new ShaderPass({
       vec2 off=c*r*(.012+uDark*.03);
       vec3 col=vec3(texture2D(tDiffuse,vUv+off).r,texture2D(tDiffuse,vUv).g,texture2D(tDiffuse,vUv-off).b);
       float l=dot(col,vec3(.299,.587,.114));col=mix(vec3(l),col,.8)*vec3(.96,1.,1.04);
-      col*=smoothstep(1.15,.3,r);                                         // lens vignette (gentle, so the edges stay faintly visible)
+      col*=smoothstep(1.02,.33,r);                                         // lens vignette (gentle, so the edges stay faintly visible)
       col*=1.-smoothstep(mix(.6,.0,uDark),mix(.95,.32,uDark),r);         // strain tunnel closes in
       col*=mix(1.,.03,uDark*uDark);                                       // and everything dims
       col=mix(col,vec3(col.r*1.5+.06,col.g*.35,col.b*.35),uRed);
@@ -183,11 +183,11 @@ const ceil=new THREE.Mesh(new THREE.PlaneGeometry(C*CELL,R*CELL),new THREE.MeshS
 scene.add(new THREE.HemisphereLight(0x2a3a50,0x140a08,0.35));
 
 // flashlight (casts soft shadows: the creature's shadow can reach you before it does)
-const flash=new THREE.SpotLight(0xfff1d6,55,30,0.42,0.85,1);
+const flash=new THREE.SpotLight(0xfff1d6,55,30,0.41,0.65,1);
 flash.castShadow=true;flash.shadow.mapSize.set(1024,1024);flash.shadow.bias=-.0006;flash.shadow.normalBias=.02;flash.shadow.camera.near=.2;flash.shadow.camera.far=28;
 scene.add(flash);scene.add(flash.target);
 // a wide, dim spill around the beam: the edge of your vision fades out gradually instead of cutting to black
-const spill=new THREE.SpotLight(0xfff1d6,7,20,1.1,1,1.3);spill.target=flash.target;scene.add(spill);
+const spill=new THREE.SpotLight(0xfff1d6,2.6,16,.95,1,1.5);spill.target=flash.target;scene.add(spill);
 
 // ---- set dressing ----
 const freeCells=[];for(let r=0;r<R;r++)for(let c=0;c<C;c++)if(MAP[r][c]==='.')freeCells.push([c,r]);
@@ -1343,18 +1343,33 @@ function updateMinimap(dt,lookingAtIt){
 }
 
 // ---- HALLUCINATIONS: figures that only exist at the edge of your vision. Look at one and it's gone. ----
-const halluMat=new THREE.MeshBasicMaterial({color:0x423d38,transparent:true,opacity:0,depthWrite:false});
+const halluMat=new THREE.MeshBasicMaterial({color:0x0b0a09,transparent:true,opacity:0,depthWrite:true}); // depthWrite: overlapping parts don't stack into a patchy look
+const halluDepth=new THREE.MeshBasicMaterial({colorWrite:false});
 const halluEye=new THREE.MeshBasicMaterial({color:0x000000,transparent:true,opacity:0,depthWrite:false});
-function halluFigure(h,w,lean=0){const g=new THREE.Group(),body=new THREE.Group();body.rotation.z=lean;g.add(body);
-  const add=(geo,mat,x,y,z,rz=0)=>{const m=new THREE.Mesh(geo,mat);m.position.set(x,y,z);m.rotation.z=rz;body.add(m);return m};
-  add(new THREE.CylinderGeometry(w*.42,w*.3,h*.42,8),halluMat,0,h*.58,0);                     // torso
-  add(new THREE.SphereGeometry(w*.38,12,10),halluMat,0,h*.88,0).scale.y=1.3;                 // head
+function halluFigure(o){const{h,w,lean=0,tilt=0,arm=1,hunch=0,headS=1}=o;const g=new THREE.Group(),body=new THREE.Group();body.rotation.z=lean;body.rotation.x=hunch;g.add(body);
+  const add=(geo,mat,x,y,z)=>{const m=new THREE.Mesh(geo,mat);m.position.set(x,y,z);body.add(m);return m};
+  const thick=Math.sqrt(h/1.8),limb=(a,b,r0,r1)=>{r0*=thick;r1*=thick; // tall ones get proportionally thicker bones, not sticks
+    const A=new THREE.Vector3(...a),B=new THREE.Vector3(...b),L=A.distanceTo(B); // a tapered bone from A to B
+    const m=add(new THREE.CylinderGeometry(r1,r0,L,7),halluMat,0,0,0);m.position.copy(A).add(B).multiplyScalar(.5);
+    m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),B.clone().sub(A).normalize());add(new THREE.SphereGeometry(Math.max(r0,r1)*1.05,7,6),halluMat,...b);return B};
+  const hip=h*.47,sh=h*.79;
+  // torso: a lathe with shoulders, a caved-in waist and a narrow pelvis
+  const prof=[[.001,hip-.06*h],[w*.24,hip-.055*h],[w*.33,hip],[w*.3,hip+.07*h],[w*.22,hip+.15*h],[w*.33,sh-.16*h],[w*.42,sh-.07*h],[w*.47,sh-.02*h],[w*.36,sh+.01*h],[w*.12,sh+.03*h],[.001,sh+.035*h]].map(([r,y])=>new THREE.Vector2(r,y));
+  add(new THREE.LatheGeometry(prof,18),halluMat,0,0,0).scale.z=.6;
+  limb([0,sh,0],[w*.08*tilt,sh+h*.06,h*.01],w*.08,w*.06);                                              // neck
+  const hd=add(new THREE.SphereGeometry(w*.26*headS,16,12),halluMat,w*.1*tilt,sh+h*.06+w*.3*headS,h*.015);hd.scale.set(.85,1.25,.95);hd.rotation.z=-tilt*.5;
+  for(const s of[-1,1])add(new THREE.SphereGeometry(w*.055*headS,8,6),halluEye,hd.position.x+s*w*.09*headS,hd.position.y+w*.03,hd.position.z+w*.235*headS).renderOrder=3; // empty eyes
   for(const s of[-1,1]){
-    add(new THREE.SphereGeometry(w*.08,6,6),halluEye,s*w*.14,h*.9,w*.33);                     // hollow eyes
-    add(new THREE.CylinderGeometry(w*.07,w*.04,h*.55,5),halluMat,s*w*.55,h*.5,0,s*.1);        // arms hanging too low
-    add(new THREE.CylinderGeometry(w*.1,w*.06,h*.4,5),halluMat,s*w*.18,h*.2,0)}               // legs
+    const S=[s*w*.42,sh-.03*h,0],E=limb(S,[s*w*(.55+.05*arm),sh-h*.3*arm,h*.03],w*.07,w*.05),Wr=limb(E.toArray(),[s*w*(.5+.08*arm),sh-h*.6*arm,h*.08],w*.05,w*.035); // arms hang too low
+    for(let f=0;f<4;f++)limb(Wr.toArray(),[Wr.x+s*w*(f-1.5)*.035,Wr.y-h*.09*arm,Wr.z+w*.03*(f-1.5)],w*.016,w*.006);                                       // long fingers
+    const K=limb([s*w*.17,hip,0],[s*w*.2,hip*.5,h*.015],w*.1,w*.07);limb(K.toArray(),[s*w*.19,.03,-h*.01],w*.07,w*.045)} // legs
+  // depth pre-pass: draw the whole figure into depth first, so only its front surface gets colour and it reads as one flat shadow
+  for(const m of[...body.children])if(m.material===halluMat){const d=new THREE.Mesh(m.geometry,halluDepth);d.position.copy(m.position);d.quaternion.copy(m.quaternion);d.scale.copy(m.scale);d.renderOrder=1;body.add(d);m.renderOrder=2}
   g.visible=false;scene.add(g);return g}
-const hallus=[halluFigure(2.2,.5),halluFigure(1.15,.42),halluFigure(3.1,.3,.15),halluFigure(1.9,.45,-.3)]; // a person, a child, something tall, something leaning
+const hallus=[halluFigure({h:1.85,w:.5,tilt:.6}),                       // a person, head tipped over
+  halluFigure({h:1.1,w:.38,headS:1.35,arm:.9}),                          // a child with a heavy head
+  halluFigure({h:2.7,w:.56,arm:1.3,hunch:.12,tilt:-.3}),                // something too tall, stooping under the ceiling
+  halluFigure({h:1.9,w:.46,lean:-.32,tilt:1,arm:1.15})];                 // something leaning at a wrong angle
 const hal={obj:null,t:0,life:0,next:60,k:0,seen:false,n:0}; // rare on purpose: at most 2 a night, so you never get used to them
 const peripheral=sp=>Math.hypot((sp.x-aim.x)*camera.aspect,sp.y-aim.y); // how far (on screen) a point is from where your eyes are
 function spawnHallu(){
@@ -1374,7 +1389,7 @@ function updateHallu(dt,closed){
   const o=hal.obj;hal.t+=dt;
   const sp=new THREE.Vector3(o.position.x,1.3,o.position.z).project(camera),off=peripheral(sp),looked=sp.z<1&&off<.5;
   if(looked&&!hal.seen){hal.seen=true;sfx.whisper(o.position.clone().setY(1.6))}
-  const want=(hal.seen||hal.t>hal.life||closed)?0:Math.min(1,Math.max(0,(off-.5)/.35))*.5; // fades in at the edges, never where you're looking
+  const want=(hal.seen||hal.t>hal.life||closed)?0:Math.min(1,Math.max(0,(off-.5)/.35))*.8; // fades in at the edges, never where you're looking
   hal.k+=(want-hal.k)*Math.min(1,dt*(want<hal.k?30:2.5));                          // creeps in slowly, vanishes instantly
   halluMat.opacity=hal.k;halluEye.opacity=Math.min(1,hal.k*1.8);
   if((hal.seen||hal.t>hal.life)&&hal.k<.02){o.visible=false;hal.obj=null}
@@ -1471,7 +1486,7 @@ function loop(){
     const dir=new THREE.Vector3(aim.x,aim.y,.5).unproject(camera).sub(camera.position).normalize();
     flash.position.copy(camera.position).addScaledVector(new THREE.Vector3(.2,-.25,0).applyQuaternion(camera.quaternion),1);
     flash.target.position.copy(camera.position).addScaledVector(dir,10);
-    const flick=Math.random()<.012;flash.intensity=flick?4:55;spill.position.copy(flash.position);spill.color.copy(flash.color);spill.intensity=flick?.5:7;if(flick&&Math.random()<.4)sfx.flicker();
+    const flick=Math.random()<.012;flash.intensity=flick?4:55;spill.position.copy(flash.position);spill.color.copy(flash.color);spill.intensity=flick?.2:2.6;if(flick&&Math.random()<.4)sfx.flicker();
     // monsters (the original, plus one hatched from the decoy light)
     let md=Infinity,gone=false;
     for(const m of monsters){
@@ -1566,6 +1581,6 @@ function loop(){
   composer.render();
 }
 reset();camera.position.set(player.x,1.65,player.z);loop();
-if(new URLSearchParams(location.search).has('debug'))window.__dbg={grinner,crawler,walker,mouse,monster,player,setGrin,music,hal,spawnHallu,get state(){return state},MAP}; // for testing only
+if(new URLSearchParams(location.search).has('debug'))window.__dbg={grinner,crawler,walker,mouse,monster,player,setGrin,music,hal,spawnHallu,hallus,halluMat,get state(){return state},MAP}; // for testing only
 </script>
 </body></html>
