@@ -38,6 +38,7 @@ button:hover{background:#400}
   The longer you keep your eyes open, the darker the world gets, until you choose to blink.<br>It can climb up to the ceiling, so look up. Collect the <span style="color:#6cf">4 cold lights</span>, then find the exit.<br>It isn't the only thing down here. Listen for footsteps, don't stand still near the walls, and never stare at anything that smiles.<br>Every night is a new maze, and every escape leads to a worse night.</p>
   <p style="font-size:14px;color:#888">WASD move · mouse look (click to lock) · webcam tracks your gaze and blinks<br>No webcam? Hold SPACE to close your eyes, hold M (or Q) to read the map; the flashlight follows the mouse centre.<br>Your map is in the bottom-left corner and only shows where you've been. Look at it (or hold Q) to read it, but your light goes with your eyes.</p>
   <div><button id="btnEye">Play with eye tracking</button><button id="btnNo">Play without camera</button></div>
+  <div><button id="btnAarchi" title="for our friend">Aarchi mode</button></div>
   <div id="status"></div>
 </div>
 <div id="red"></div><div id="lid"></div>
@@ -957,9 +958,11 @@ function endGame(win){ // deathMsg (set by whatever got you) replaces the defaul
   setTimeout(()=>{
     ov.style.display='flex';document.getElementById('minimap').style.display='none';document.getElementById('mapkey').style.display='none';
     ov.querySelector('h1').textContent=win?`NIGHT ${night} SURVIVED`:killer===grinner?'YOU LOOKED':killer===crawler?'YOU STOOD STILL':'YOU BLINKED';
-    ov.querySelector('p').innerHTML=lines;
+    const aj=win?'Small, but it counts.':['It had to crouch for that one.','It never saw you coming. Neither did you.','Next time, bring a step ladder.'][Math.random()*3|0];
+    ov.querySelector('p').innerHTML=lines+(aarchi?`<br><i style="color:#c99">Aarchi mode: ${aj}</i>`:'');
     document.getElementById('btnEye').textContent=(win?`Night ${night+1}`:'Start again')+' (eye tracking)';
     document.getElementById('btnNo').textContent=(win?`Night ${night+1}`:'Start again')+' (no camera)';
+    document.getElementById('btnAarchi').textContent=(win?`Night ${night+1}`:'Start again')+' (Aarchi mode)';
   },win?200:1600);
 }
 
@@ -1045,7 +1048,7 @@ function updateCrawler(dt,now,closed){
     deathMsg='It came off the wall while you stood still.'}
 }
 function crawlerDeath(dt){
-  const cr=crawler;jumpT+=dt;camera.position.set(player.x,1.65,player.z);
+  const cr=crawler;jumpT+=dt;camera.position.set(player.x,eyeH,player.z);
   const to=cr.g.position.clone().sub(camera.position).normalize().multiplyScalar(.55).add(camera.position);
   cr.g.position.lerp(to,.25);cr.g.lookAt(camera.position);cr.body.rotation.z=0;
   const p=cr.head.getWorldPosition(new THREE.Vector3());camera.lookAt(p);
@@ -1364,7 +1367,7 @@ function updateGrinner(dt,now,closed){
     deathMsg="You couldn't stop looking at its smile."}
 }
 function grinnerDeath(dt){
-  const gr=grinner;jumpT+=dt;camera.position.set(player.x,1.65,player.z);
+  const gr=grinner;jumpT+=dt;camera.position.set(player.x,eyeH,player.z);
   gr.g.updateMatrixWorld(true);const hp=gr.hc.getWorldPosition(new THREE.Vector3());
   // it folds down until its face is right in front of yours, and the smile keeps opening
   const want=hp.clone().sub(camera.position).setY(0).normalize().multiplyScalar(.6).add(camera.position);
@@ -1515,7 +1518,7 @@ async function begin(cam){
   if(cam&&!landmarker){try{await startTracking()}catch(e){console.error(e);document.getElementById('status').textContent='Eye tracking failed ('+e.message+'). Use "Play without camera".';return}}
   reset();document.getElementById('overlay').style.display='none';document.getElementById('minimap').style.display='block';document.getElementById('mapkey').style.display=useCam?'none':'block'; // no camera: say which key shows the map
   if(cam&&!eye.model){state='calib';await calibrate()}
-  state='play';t0=performance.now();audioBack();
+  state='play';t0=performance.now();audioBack();if(aarchi)aarchiStart();else{eyeH=EYE_TALL;aarchiT=-1}
   renderer.domElement.requestPointerLock()?.catch?.(()=>{});
   say(`NIGHT ${night}`+(tonight.length?' · '+tonight.map(x=>NIGHT_HINT[x]).join(' '):'')+(night===1?(cam?' Find the 4 cold lights.':' Hold SPACE to close your eyes.'):''),5);
 }
@@ -1523,8 +1526,33 @@ addEventListener('keydown',async e=>{
   if(e.code==='KeyG'&&eye.l2geom){eye.fuse=!eye.fuse;say(eye.fuse?'Deep gaze model ON':'Deep gaze model OFF (iris only)',1.5)}
   if(e.code==='KeyC'&&useCam&&landmarker&&state==='play'){state='calib';document.exitPointerLock();await calibrate();state='play';t0+=0;audioBack()}
 });
-document.getElementById('btnEye').onclick=()=>begin(true);
-document.getElementById('btnNo').onclick=()=>begin(false);
+document.getElementById('btnEye').onclick=()=>{aarchi=AARCHI_URL;begin(true)};
+document.getElementById('btnNo').onclick=()=>{aarchi=AARCHI_URL;begin(false)};
+document.getElementById('btnAarchi').onclick=()=>{aarchi=true;begin(false)};
+
+// ---------- AARCHI MODE ----------
+// For our friend. You spawn in, shrink, and play the whole night from about knee height.
+const AARCHI_URL=new URLSearchParams(location.search).has('aarchi'); // ?aarchi works with eye tracking too
+let aarchi=AARCHI_URL,eyeH=1.65,aarchiRoll=0,aarchiT=-1,aarchiNextJoke=0;
+const EYE_TALL=1.65,EYE_AARCHI=.72;
+const AARCHI_JOKES=['The cold lights are up there somewhere.','You can see under the creature\'s chin from here.','Tip: if you stand very still, it might think you\'re a stool.',
+  'The walls are the same. You are not.','Something stirs. It is much taller than you.','Everything down here is someone\'s ankle.','You could walk under the Grinner. Please don\'t.',
+  'Footsteps above you. Everything is above you.','Good news: harder to hit. Bad news: everything else.'];
+function aarchiStart(){aarchiT=0;eyeH=EYE_TALL;aarchiNextJoke=25+Math.random()*20;
+  if(ac){tone(880,1.7,{type:'sine',to:170,vol:.13,wet:.25,delay:.55});      // slide whistle on the way down
+    tone(1320,1.7,{type:'triangle',to:255,vol:.04,wet:.25,delay:.55});
+    tone(140,.25,{type:'square',to:70,vol:.08,delay:2.35});tone(620,.12,{type:'sine',to:900,vol:.1,delay:2.5})}} // landing bonk, then a little "boop"
+function updateAarchi(dt,now){
+  if(!aarchi){eyeH=EYE_TALL;aarchiRoll=0;return}
+  if(aarchiT>=0&&aarchiT<3.4){aarchiT+=dt;const t=aarchiT;
+    if(t<.55){aarchiRoll=Math.sin(t*60)*.025;eyeH=EYE_TALL+Math.sin(t*50)*.015}                       // a nervous wobble first
+    else if(t<2.3){const k=(t-.55)/1.75,e=1-Math.pow(1-k,3);eyeH=EYE_TALL+(EYE_AARCHI-.12-EYE_TALL)*e;aarchiRoll=Math.sin(k*Math.PI*5)*.18*(1-k)} // spinning down
+    else{const k=Math.min(1,(t-2.3)/1.1);eyeH=EYE_AARCHI-.12*Math.cos(k*Math.PI*3)*Math.pow(1-k,2);aarchiRoll=Math.sin(k*Math.PI*4)*.05*(1-k)} // bounce on landing
+    if(aarchiT>=3.4){eyeH=EYE_AARCHI;aarchiRoll=0;say('AARCHI MODE. Everything is taller now.',4)}
+    return}
+  eyeH=EYE_AARCHI;aarchiRoll=0;
+  if(state==='play'&&(aarchiNextJoke-=dt)<=0){aarchiNextJoke=50+Math.random()*40;say(AARCHI_JOKES[Math.random()*AARCHI_JOKES.length|0],3.5)}
+}
 
 // ---------- LOOP ----------
 const clock=new THREE.Clock();const lid=document.getElementById('lid'),red=document.getElementById('red'),gazeEl=document.getElementById('gaze'),strainBar=document.querySelector('#strain div'),eyesEl=document.getElementById('eyes');
@@ -1543,7 +1571,7 @@ function loop(t=0){
     if(fx||fz){const l=Math.hypot(fx,fz);fx/=l;fz/=l;const s=Math.sin(player.yaw),c=Math.cos(player.yaw);moveTo(player.x+(fx*c+fz*s)*sp,player.z+(-fx*s+fz*c)*sp)}
     const moving=!!(fx||fz),run=moving&&keysDown.ShiftLeft;
     const bob=moving?Math.sin(now*(run?12:9))*.04:0;
-    if(moving){stepT-=dt;if(stepT<=0){sfx.step(run);stepT=run?.34:.5;if(echoT>0)sfx.echoStep()}}else stepT=0;
+    if(moving){stepT-=dt;if(stepT<=0){sfx.step(run);if(aarchi&&ac)tone(run?520:440,.04,{type:'triangle',vol:.025,wet:.1});stepT=aarchi?(run?.2:.29):(run?.34:.5);if(echoT>0)sfx.echoStep()}}else stepT=0; // Aarchi mode: little legs
     stillT=moving?0:stillT+dt;
     // eyes: no forced blink. The longer they stay open, the darker the world gets, until YOU blink.
     const closed=useCam?(eye.closed||!eye.face):!!keysDown.Space;
@@ -1558,8 +1586,8 @@ function loop(t=0){
     eyesEl.textContent=useCam?(eye.face?(closed?'eyes: CLOSED':'eyes: open')+(eye.err!=null?` · gaze error ~${(eye.err*50).toFixed(0)}%${eye.mode==='3d'?' · head-compensated':''}${eye.l2geom?` · deep model ${eye.fuse?'ON':'off'} (G)`:L2.status!=='off'?` · deep model ${L2.status}`:''} · C = recalibrate`:''):'no face detected — it can move!'):'eyes: '+(closed?'CLOSED':'open')+' (SPACE)';
     // camera
     shake*=.9;
-    camera.position.set(player.x+(Math.random()-.5)*shake,1.65+bob+(Math.random()-.5)*shake,player.z);
-    camera.rotation.set(player.pitch,player.yaw,0,'YXZ');camera.updateMatrixWorld();
+    camera.position.set(player.x+(Math.random()-.5)*shake,eyeH+bob+(Math.random()-.5)*shake,player.z);
+    camera.rotation.set(player.pitch,player.yaw,aarchiRoll,'YXZ');camera.updateMatrixWorld();updateAarchi(dt,now);
     // gaze-driven flashlight
     if(useCam){aim.set(eye.gx,eye.gy);gazeEl.style.left=((aim.x+1)/2*innerWidth)+'px';gazeEl.style.top=((1-aim.y)/2*innerHeight)+'px'}else if(keysDown.KeyQ||keysDown.KeyM)aim.set(-.88,-.82);else aim.set(0,0);
     updateMinimap(dt,!closed&&aim.x<-.45&&aim.y<-.35); // the corner the (bigger) map sits in
@@ -1649,7 +1677,7 @@ function loop(t=0){
   }else if(state==='dying'&&killer===grinner){grinnerDeath(dt)
   }else if(state==='dying'){
     jumpT+=dt;
-    camera.position.set(player.x,1.65,player.z);
+    camera.position.set(player.x,eyeH,player.z);
     const K=killer,{head,mouth}=K.userData;
     K.userData.ceil=Math.max(0,K.userData.ceil-dt*3);K.userData.ceilTarget=0;poseMonster(K); // drops down on you from the ceiling
     K.updateMatrixWorld(true);const p=head.getWorldPosition(new THREE.Vector3());camera.lookAt(p);
@@ -1669,7 +1697,7 @@ function loop(t=0){
   lens.uniforms.uTime.value=now;lens.uniforms.uDark.value=state==='play'?Math.max(darkV,blindK):0;
   composer.render();
 }
-reset();camera.position.set(player.x,1.65,player.z);loop();
-if(new URLSearchParams(location.search).has('debug'))window.__dbg={grinner,crawler,walker,mouse,monster,player,setGrin,music,hal,spawnHallu,hallus,halluMat,keys,decoys,renderer,get ac(){return ac},get frameN(){return frameN},get master(){return master},get state(){return state},MAP}; // for testing only
+reset();camera.position.set(player.x,eyeH,player.z);loop();
+if(new URLSearchParams(location.search).has('debug'))window.__dbg={grinner,crawler,walker,mouse,monster,player,setGrin,music,hal,spawnHallu,hallus,halluMat,keys,decoys,renderer,get ac(){return ac},get frameN(){return frameN},get eyeH(){return eyeH},get aarchi(){return aarchi},get master(){return master},get state(){return state},MAP}; // for testing only
 </script>
 </body></html>

@@ -67,6 +67,10 @@ Everything runs in the browser, and no video leaves your computer. Three.js and 
 
 The game's own code is in this repository. The deep gaze model is the [LiteRT conversion of L2CS-Net](https://huggingface.co/litert-community/L2CS-Gaze360-LiteRT) (MIT-licensed code). It was trained on the Gaze360 dataset, whose terms exclude commercial use of models trained on it, so this game must stay non-commercial while it uses that model.
 
+## Aarchi mode
+
+For our friend. Press **Aarchi mode** on the start screen (or add `?aarchi` to the address to use it with eye tracking). You spawn in, wobble nervously, spin down with a slide whistle and bounce to a stop at about knee height, then play the whole night from down there, with quick little footsteps and the occasional unhelpful remark.
+
 ## Testing
 
 For now, night 1 always brings the Grinner, for testing (`TEST_GRINNER_NIGHT1` in `index.html`; set it to `false` for a random creature).
