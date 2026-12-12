@@ -40,6 +40,10 @@ Every game is a run of nights. Each night is a **new random maze**, with the lig
 - **The mouse** is completely harmless. Every step it takes sounds like thunder.
 - **Noises:** doors slam, things scratch and giggle, someone breathes right behind you, footsteps run past, and sometimes your own footsteps are copied a moment later. None of it is real.
 
+**Hallucinations:** shadowy figures sometimes appear at the very edge of your vision, more often the longer you go without blinking. They fade in only where you aren't looking; look straight at one and it's gone with a whisper.
+
+**Finding the lights with your eyes:** your flashlight turns colder (bluer) when your eyes point toward the nearest cold light, even through walls. Keep your eyes shut for about half a second and a blue glow on the inside of your eyelids shows which way it is, with a faint chime from there. Closing your eyes lets the creature move, so every hint costs you. Once you have all four lights, both hints point to the exit in red.
+
 **Mini map:** the bottom-left corner holds a map that only shows where you've already been, plus any lights you've passed. It's nearly invisible until you look straight at it, and since your eyes aim the flashlight, reading it points your light away from whatever is coming.
 
 ## How the eye tracking works
