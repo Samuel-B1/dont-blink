@@ -244,11 +244,13 @@ function updateLamps(t){
   }
 }
 
-// collectible lights
+// collectible lights. Taking one switches its light off rather than hiding it: hiding a light changes the
+// scene's light count, which makes the browser recompile every material at once (that was the freeze on pickup).
+function setKey(k,on){k.userData.on=on;k.userData.orb.visible=on;k.userData.pl.intensity=on?2.5:0}
 const keys=keyCells.map(([c,r])=>{
   const g=new THREE.Group();
   const orb=new THREE.Mesh(new THREE.SphereGeometry(0.22,16,16),new THREE.MeshBasicMaterial({color:0x88ccff}));
-  const pl=new THREE.PointLight(0x5599ff,2.5,6,1.5);g.add(orb,pl);g.position.set(c*CELL,1.3,r*CELL);scene.add(g);return g;
+  const pl=new THREE.PointLight(0x5599ff,2.5,6,1.5);g.add(orb,pl);g.position.set(c*CELL,1.3,r*CELL);scene.add(g);g.userData={orb,pl,on:true};return g;
 });
 // exit door
 const door=new THREE.Mesh(new THREE.BoxGeometry(2,3,.2),new THREE.MeshStandardMaterial({color:0x220000,emissive:0x330000}));
@@ -276,7 +278,7 @@ function placeDecoys(){
   const ok=openCells.filter(p=>far(p,start,6)&&far(p,monStart,3)&&keyCells.every(k=>far(p,k,2)));
   const cells=[(ok.length?ok:openCells)[Math.random()*(ok.length||openCells.length)|0],...(TEST_ALL_DECOYS?keyCells:[])];
   decoys.forEach((d,i)=>{const [c,r]=cells[i];
-    d.g.position.set(c*CELL,1.3,r*CELL);d.g.visible=true;d.hatch=null;
+    d.g.position.set(c*CELL,1.3,r*CELL);d.g.visible=true;d.hatch=null;d.done=false;d.orb.visible=true;d.orb.scale.setScalar(1);if(d.pl.parent!==d.g){d.g.add(d.pl);d.pl.position.set(0,0,0)}d.pl.intensity=2.5;
     d.mat.color.copy(decoyCol);d.pl.color.copy(decoyLightCol);d.pl.intensity=2.5;d.orb.scale.setScalar(1)});
 }
 placeDecoys();
@@ -343,9 +345,11 @@ const BEST_KEY='dontblink.best';
 const bestScore=()=>+(localStorage.getItem(BEST_KEY)||0);
 const NIGHT_HINT={walker:'Listen for footsteps.',crawler:"Don't stand still.",grinner:"Don't look at the smile."};
 let tonight=[];
+const TEST_GRINNER_NIGHT1=true; // testing: night 1 is always the Grinner (set false for a random creature)
 function chooseTonight(){
   const force=new URLSearchParams(location.search).get('with'); // testing: ?with=grinner,walker
   const extras=['walker','crawler','grinner'].sort(()=>Math.random()-.5);
+  if(TEST_GRINNER_NIGHT1&&!force&&night===1)extras.splice(0,3,'grinner');
   tonight=force?force.split(',').filter(x=>NIGHT_HINT[x]):extras.slice(0,Math.min(3,night));
   walker.on=tonight.includes('walker');crawler.on=tonight.includes('crawler');grinner.on=tonight.includes('grinner');
   crawler.g.visible=crawler.on;grinner.g.visible=grinner.on;
@@ -383,7 +387,7 @@ function makeMonster(tint){
   const head=add(new THREE.SphereGeometry(.3,16,16),sk,0,.34,0,hg);head.scale.set(.85,1.25,.9);
   const mouth=add(new THREE.BoxGeometry(.22,.1,.05),mouthMat,0,.19,.27,hg);
   for(const s of[-1,1]){const e=new THREE.Mesh(new THREE.SphereGeometry(.05,8,8),em);e.position.set(s*.1,.41,.25);hg.add(e)}
-  const mLight=new THREE.PointLight(tint?tint.light:0xff0000,tint?1.2:.6,tint?4:3,2);mLight.position.set(0,.36,.5);hg.add(mLight);
+  if(!tint||!tint.noLight){const mLight=new THREE.PointLight(tint?tint.light:0xff0000,tint?1.2:.6,tint?4:3,2);mLight.position.set(0,.36,.5);hg.add(mLight)}
   m.userData={head,mouth,pose,hg,limbs:{legL,legR,armL,armR},watchedT:0,active:true,speedMul:1,life:Infinity,sinkT:0,
     ceil:0,ceilTarget:0,switchT:3+Math.random()*5,walkT:0,skitT:0,breathT:2+Math.random()*3};
   scene.add(m);return m;
@@ -413,17 +417,20 @@ let collected=0,state='menu',strain=0,strainWarned=false,useCam=false,t0=0;
 const keysDown={};
 addEventListener('keydown',e=>{keysDown[e.code]=true;if(e.code==='Space')e.preventDefault()});
 addEventListener('keyup',e=>keysDown[e.code]=false);
-renderer.domElement.addEventListener('click',()=>{if(state==='play')renderer.domElement.requestPointerLock()?.catch?.(()=>{})});
+// any click anywhere takes the mouse back (overlays used to swallow the click); a short message says so when it's lost
+let lockAsk=0;
+addEventListener('mousedown',()=>{if(state==='play'&&document.pointerLockElement!==renderer.domElement&&performance.now()-lockAsk>300){lockAsk=performance.now();renderer.domElement.requestPointerLock()?.catch?.(()=>{})}});
+document.addEventListener('pointerlockchange',()=>{if(state==='play'&&!document.pointerLockElement)say('Mouse released: click to look around again.',3)});
 addEventListener('mousemove',e=>{if(document.pointerLockElement===renderer.domElement){player.yaw-=e.movementX*.0022;player.pitch=Math.max(-1.2,Math.min(1.2,player.pitch-e.movementY*.0022))}});
 
 function reset(){
   buildLevel();chooseTonight();blinks=0;
   player.x=start[0]*CELL;player.z=start[1]*CELL;player.yaw=startYaw;player.pitch=0;
-  monsters.slice(1).forEach(m=>scene.remove(m));monsters=[monster];killer=monster;
-  monster.position.set(monStart[0]*CELL,0,monStart[1]*CELL);Object.assign(monster.userData,{watchedT:0,ceil:0,ceilTarget:0,switchT:4});
+  monsters.slice(1).forEach(m=>{const b=m.userData.borrowed;if(b){b.g.add(b.pl);b.pl.position.set(0,0,0)}scene.remove(m)});monsters=[monster];killer=monster;
+  monster.position.set(monStart[0]*CELL,0,monStart[1]*CELL);Object.assign(monster.userData,{watchedT:0,ceil:0,ceilTarget:0,switchT:4,despawnIn:30+Math.random()*40,awayT:0,leaveT:0});monster.scale.set(1,1,1);
   monster.userData.head.scale.set(.85,1.25,.9);monster.userData.mouth.scale.y=1;poseMonster(monster);
   placeDecoys();
-  collected=0;keys.forEach(k=>k.visible=!TEST_ALL_DECOYS);strain=0;darkV=0;strainWarned=false;doorLight.intensity=0;
+  collected=0;keys.forEach(k=>setKey(k,!TEST_ALL_DECOYS));strain=0;darkV=0;strainWarned=false;doorLight.intensity=0;
   document.getElementById('keys').textContent='Lights: 0 / 4';
   resetCreatures();
 }
@@ -1336,7 +1343,7 @@ function updateMinimap(dt,lookingAtIt){
     if(isWall(c,r)){if(r>0&&c>0&&r<R-1&&c<C-1?near(c,r):near(Math.min(C-2,Math.max(1,c)),Math.min(R-2,Math.max(1,r)))){mg.fillStyle='#3a0d0d';mg.fillRect(c*s,r*s,s,s)}}
     else if(visited[r*C+c]){mg.fillStyle=(c===exitCell[0]&&r===exitCell[1])?(collected===4?'#d22':'#611'):'#2b2727';mg.fillRect(c*s,r*s,s,s)}}
   // lights you've walked past but not taken (the wrong one looks the same here too)
-  for(const o of[...keys,...decoys.filter(d=>!d.hatch).map(d=>d.g)]){if(!o.visible)continue;const[c,r]=cellOf(o.position.x,o.position.z);
+  for(const o of[...keys.filter(k=>k.userData.on),...decoys.filter(d=>!d.hatch&&!d.done).map(d=>d.g)]){if(!o.visible)continue;const[c,r]=cellOf(o.position.x,o.position.z);
     if(visited[r*C+c]){mg.fillStyle='#7cf';mg.beginPath();mg.arc((c+.5)*s,(r+.5)*s,s*.25,0,7);mg.fill()}}
   const x=(player.x/CELL+.5)*s,y=(player.z/CELL+.5)*s,fx=-Math.sin(player.yaw),fz=-Math.cos(player.yaw);
   mg.fillStyle='#eee';mg.beginPath();mg.moveTo(x+fx*s*.5,y+fz*s*.5);mg.lineTo(x-fx*s*.3-fz*s*.3,y-fz*s*.3+fx*s*.3);mg.lineTo(x-fx*s*.3+fz*s*.3,y-fz*s*.3-fx*s*.3);mg.fill();
@@ -1411,7 +1418,7 @@ function updateHallu(dt,closed){
 const senseEl=document.getElementById('sense'),WARM=new THREE.Color(0xfff1d6),COLDC=new THREE.Color(0xa9cfff),EXITC=new THREE.Color(0xffa08c);
 let senseT=0,sensePinged=false;
 function hintTarget(){let best=null,bd=1e9;
-  for(const k of keys)if(k.visible){const d=Math.hypot(k.position.x-player.x,k.position.z-player.z);if(d<bd){bd=d;best=k.position}}
+  for(const k of keys)if(k.userData.on){const d=Math.hypot(k.position.x-player.x,k.position.z-player.z);if(d<bd){bd=d;best=k.position}}
   return best?{p:best,exit:false}:collected===4?{p:door.position,exit:true}:null}
 function updateHints(dt,closed){
   const t=hintTarget();if(!t){senseEl.style.opacity=0;flash.color.copy(WARM);return}
@@ -1499,10 +1506,18 @@ function loop(){
     let md=Infinity,gone=false;
     for(const m of monsters){
       const u=m.userData;if(!u.active)continue;
+      // now and then the creature sinks away when you aren't looking, and comes back somewhere else later
+      if(m===monster){
+        if(u.awayT>0){u.awayT-=dt;if(u.awayT>0)continue;const c=randCell(7);m.position.set(c[0]*CELL,0,c[1]*CELL);m.scale.set(1,1,1);u.ceil=u.ceilTarget=0;u.leaveT=0}
+        else if(u.leaveT>0){u.leaveT+=dt;m.scale.set(1,Math.max(.01,1-u.leaveT/.9),1);u.head.rotation.z=Math.sin(now*40)*.15;
+          if(u.leaveT>=.9){u.leaveT=0;u.awayT=8+Math.random()*14;m.position.set(-100,0,-100)}continue}
+        else if((u.despawnIn-=dt)<=0){u.despawnIn=40+Math.random()*50;
+          if(u.ceil<.1&&Math.hypot(player.x-m.position.x,player.z-m.position.z)>6&&(closed||!monsterSeen(m))){u.leaveT=1e-4;continue}}
+      }
       // a hatched creature only lasts HATCHED_LIFE seconds, then sinks into the floor and is removed
       if(u.life!==Infinity){u.life-=dt;
         if(u.life<=0){u.sinkT+=dt;const s=Math.max(.01,1-u.sinkT/.8);m.scale.set(1,s,1);u.head.rotation.z=Math.sin(now*40)*.15;
-          if(u.sinkT>=.8){scene.remove(m);u.active=false;u.removed=true;gone=true}continue}}
+          if(u.sinkT>=.8){if(u.borrowed){const b=u.borrowed;b.pl.intensity=0;b.g.add(b.pl);b.pl.position.set(0,0,0)}scene.remove(m);u.active=false;u.removed=true;gone=true}continue}}
       const seen=!closed&&blindT<=0&&monsterSeen(m);
       const dx=player.x-m.position.x,dz=player.z-m.position.z,d=Math.hypot(dx,dz);md=Math.min(md,d);
       m.rotation.y=Math.atan2(dx,dz);
@@ -1538,12 +1553,12 @@ function loop(){
     if(now>nextAmb){if(nextAmb)ambientEvent();nextAmb=now+5+Math.random()*7}
     // decoy light: looks like a cold light, but picking it up hatches a second creature over 3 seconds
     for(const d of decoys){
-      const g=d.g;if(!g.visible)continue;
+      const g=d.g;if(!g.visible||d.done)continue;
       if(!d.hatch){
         g.position.y=1.3+Math.sin(now*2+g.position.x)*.15;
         if(Math.hypot(g.position.x-player.x,g.position.z-player.z)<1){
           // the creature takes the orb's colour and grows from the exact spot the orb was collected
-          const m=makeMonster({col:d.mat.color.clone(),light:d.pl.color.clone()});m.userData.active=false;
+          const m=makeMonster({col:d.mat.color.clone(),light:d.pl.color.clone(),noLight:true});m.userData.active=false;
           m.position.set(g.position.x,0,g.position.z);m.scale.setScalar(.01);
           monsters.push(m);d.hatch={t:0,mon:m};chime();sfx.hatch(g.position.clone());setTimeout(()=>thump(1),400);say('That light was wrong…',3);
         }
@@ -1553,14 +1568,14 @@ function loop(){
         d.orb.scale.setScalar(1+k*1.2+Math.sin(now*30)*.2*k);
         g.position.y=1.3+k*1.3; // the orb rises as the body grows up beneath it
         m.scale.set(1,Math.max(.01,k),1);m.rotation.y=Math.atan2(player.x-m.position.x,player.z-m.position.z)+Math.sin(now*25)*.2*(1-k);
-        if(k>=1){g.visible=false;m.scale.setScalar(1);Object.assign(m.userData,{active:true,speedMul:HATCHED_SPEED,life:HATCHED_LIFE});d.hatch=null;
+        if(k>=1){d.done=true;d.orb.visible=false;m.userData.hg.add(d.pl);d.pl.position.set(0,.36,.5);d.pl.intensity=1.2;d.pl.distance=4;m.userData.borrowed=d;m.scale.setScalar(1);Object.assign(m.userData,{active:true,speedMul:HATCHED_SPEED,life:HATCHED_LIFE});d.hatch=null;
           const n=monsters.filter(x=>x.userData.active).length;
           say(`There are ${['','one','two','three','four','five','six'][n]||n} of them now.`,3)}
       }
     }
     // keys
-    keys.forEach(k=>{if(!k.visible)return;k.position.y=1.3+Math.sin(now*2+k.position.x)*.15;
-      if(Math.hypot(k.position.x-player.x,k.position.z-player.z)<1){k.visible=false;collected++;chime();
+    keys.forEach(k=>{if(!k.userData.on)return;k.position.y=1.3+Math.sin(now*2+k.position.x)*.15;
+      if(Math.hypot(k.position.x-player.x,k.position.z-player.z)<1){setKey(k,false);collected++;chime();
         document.getElementById('keys').textContent=`Lights: ${collected} / 4`;
         say(collected<4?'Something stirs.':'The exit is open. RUN.');
         if(collected===4){doorLight.intensity=4;sfx.unlock()}}});
@@ -1589,6 +1604,6 @@ function loop(){
   composer.render();
 }
 reset();camera.position.set(player.x,1.65,player.z);loop();
-if(new URLSearchParams(location.search).has('debug'))window.__dbg={grinner,crawler,walker,mouse,monster,player,setGrin,music,hal,spawnHallu,hallus,halluMat,get state(){return state},MAP}; // for testing only
+if(new URLSearchParams(location.search).has('debug'))window.__dbg={grinner,crawler,walker,mouse,monster,player,setGrin,music,hal,spawnHallu,hallus,halluMat,keys,decoys,renderer,get state(){return state},MAP}; // for testing only
 </script>
 </body></html>

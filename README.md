@@ -40,6 +40,10 @@ Every game is a run of nights. Each night is a **new random maze**, with the lig
 - **The mouse** is completely harmless. Every step it takes sounds like thunder.
 - **Noises:** doors slam, things scratch and giggle, someone breathes right behind you, footsteps run past, and sometimes your own footsteps are copied a moment later. None of it is real.
 
+**The creature wanders off:** now and then, when you aren't looking and it's not close, it sinks into the floor and is gone for 8 to 22 seconds, then comes back somewhere far away. You won't know when it's gone.
+
+**Mouse:** if the mouse stops turning the view (after Esc or switching windows), click anywhere to take it back.
+
 **Hallucinations:** rarely (at most twice a night, often not at all), a shadowy figure appears at the very edge of your vision. They are only ever half visible, and only far from where your eyes point: as soon as your gaze drifts toward one, it shifts (steps aside, tips over, turns away or sinks) and is gone with a whisper. You can never look straight at one.
 
 **Finding the lights with your eyes:** your flashlight turns colder (bluer) when your eyes point toward the nearest cold light, even through walls. Keep your eyes shut for about half a second and a blue glow on the inside of your eyelids shows which way it is, with a faint chime from there. Closing your eyes lets the creature move, so every hint costs you. Once you have all four lights, both hints point to the exit in red.
@@ -61,5 +65,7 @@ Everything runs in the browser, and no video leaves your computer. Three.js and 
 The game's own code is in this repository. The deep gaze model is the [LiteRT conversion of L2CS-Net](https://huggingface.co/litert-community/L2CS-Gaze360-LiteRT) (MIT-licensed code). It was trained on the Gaze360 dataset, whose terms exclude commercial use of models trained on it, so this game must stay non-commercial while it uses that model.
 
 ## Testing
+
+For now, night 1 always brings the Grinner, for testing (`TEST_GRINNER_NIGHT1` in `index.html`; set it to `false` for a random creature).
 
 Add `?with=` to the address to choose tonight's creatures, for example `?with=grinner` or `?with=walker,crawler`. Add `?debug` to expose some game objects as `window.__dbg` in the browser console.
