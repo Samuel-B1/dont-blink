@@ -452,6 +452,8 @@ pauseEl.addEventListener('mousedown',e=>{e.stopPropagation();resumeGame()});
 function audioBack(){if(ac&&ac.state==='suspended'&&!document.hidden&&document.hasFocus()&&(state==='play'||state==='dying'))ac.resume()}
 document.addEventListener('visibilitychange',()=>{if(document.hidden){pauseGame();audioAway()}});
 addEventListener('blur',()=>{pauseGame();audioAway()});addEventListener('focus',audioBack);
+// closing or leaving the page shuts the audio engine down for good, so nothing can keep playing
+addEventListener('pagehide',()=>{if(ac){try{ac.close()}catch(e){}}});
 let lockAsk=0;
 addEventListener('mousedown',()=>{if(state==='play'&&document.pointerLockElement!==renderer.domElement&&performance.now()-lockAsk>300){lockAsk=performance.now();renderer.domElement.requestPointerLock()?.catch?.(()=>{})}});
 document.addEventListener('pointerlockchange',()=>{if(state==='play'&&!document.pointerLockElement)pauseGame()});
@@ -1562,6 +1564,8 @@ function loop(t=0){
   requestAnimationFrame(loop);
   if(t-lastFrame<1000/FPS-2)return;lastFrame=t;frameN++;
   if(state==='paused'){clock.getDelta();return} // frozen while you're away
+  if(state==='play'&&(document.hidden||!document.hasFocus())){pauseGame();return} // backstop: some windows never send blur
+  if(ac&&ac.state==='running'&&state!=='play'&&state!=='dying'&&state!=='calib'&&master.gain.value<.002)ac.suspend(); // silent screens don't keep the audio engine running
   const dt=Math.min(clock.getDelta(),.05),now=performance.now()/1000;
   if(useCam)updateEyes();
   if(state==='play'){
