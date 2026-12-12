@@ -27,6 +27,7 @@ button:hover{background:#400}
 #status{color:#888;font-size:14px;min-height:20px}
 #sense{position:fixed;width:36vmin;height:36vmin;transform:translate(-50%,-50%);border-radius:50%;background:radial-gradient(circle,rgba(120,175,255,.6),rgba(60,110,255,0) 65%);z-index:7;pointer-events:none;opacity:0}
 #sense.exit{background:radial-gradient(circle,rgba(255,110,80,.6),rgba(255,40,20,0) 65%)}
+#paused{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;background:rgba(0,0,0,.82);z-index:11;cursor:pointer;font-family:inherit}
 #minimap{position:fixed;left:6px;bottom:6px;width:118px;height:118px;z-index:6;opacity:.06;pointer-events:none;border:1px solid #300;image-rendering:pixelated;display:none}
 </style></head>
 <body>
@@ -44,6 +45,7 @@ button:hover{background:#400}
 <video id="cam" playsinline muted></video>
 <div id="gaze"></div>
 <div id="msg"></div>
+<div id="paused"><div style="font-size:42px;letter-spacing:8px;color:#b00;text-shadow:0 0 18px #f00">PAUSED</div><div style="margin-top:14px;color:#aaa">It is waiting for you. Click to carry on.</div></div>
 <div id="sense"></div>
 <canvas id="minimap" width="150" height="150"></canvas>
 <div id="calib"><div id="ctxt"></div><div id="cdot"></div></div>
@@ -80,7 +82,7 @@ const cellOf=(x,z)=>[Math.round(x/CELL),Math.round(z/CELL)];
 
 // ---------- RENDERER ----------
 const renderer=new THREE.WebGLRenderer({antialias:false,powerPreference:'high-performance'});
-renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
+renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(1); // one render pixel per CSS pixel: on high-DPI screens this alone more than halves the work
 renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.7;
 renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
 document.body.prepend(renderer.domElement);
@@ -92,7 +94,7 @@ scene.add(camera);
 // and the eye-strain darkness (the view closes in and dims the longer you go without blinking)
 const composer=new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene,camera));
-const bloom=new UnrealBloomPass(new THREE.Vector2(innerWidth,innerHeight),.8,.5,.88);composer.addPass(bloom);
+const bloom=new UnrealBloomPass(new THREE.Vector2(innerWidth,innerHeight),.8,.5,.88);composer.addPass(bloom);bloom.setSize(innerWidth/2,innerHeight/2); // bloom is a soft glow: half resolution looks the same
 composer.addPass(new OutputPass());
 const lens=new ShaderPass({
   uniforms:{tDiffuse:{value:null},uTime:{value:0},uDark:{value:0},uRed:{value:0}},
@@ -112,7 +114,7 @@ const lens=new ShaderPass({
       gl_FragColor=vec4(col,1.);
     }`});
 composer.addPass(lens);
-addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);composer.setSize(innerWidth,innerHeight);bloom.setSize(innerWidth,innerHeight)});
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);composer.setSize(innerWidth,innerHeight);bloom.setSize(innerWidth/2,innerHeight/2)});
 
 // ---- procedural textures: colour, bump (surface relief) and roughness (wet vs dry) ----
 function canvas(n=512){const cv=document.createElement('canvas');cv.width=cv.height=n;return[cv,cv.getContext('2d')]}
@@ -420,12 +422,17 @@ addEventListener('keyup',e=>keysDown[e.code]=false);
 // any click anywhere takes the mouse back (overlays used to swallow the click); a short message says so when it's lost
 // leaving the game (another tab, another window, minimised) silences it at once; coming back brings the sound back
 function audioAway(){if(ac&&ac.state==='running')ac.suspend()}
+// leaving the game (other tab or window, minimised, or Esc releasing the mouse) pauses everything; a click carries on
+const pauseEl=document.getElementById('paused');let pausedAt=0;
+function pauseGame(){if(state!=='play')return;state='paused';pausedAt=performance.now();pauseEl.style.display='flex';audioAway();if(document.pointerLockElement)document.exitPointerLock()}
+function resumeGame(){if(state!=='paused')return;state='play';t0+=performance.now()-pausedAt;pauseEl.style.display='none';clock.getDelta();audioBack();renderer.domElement.requestPointerLock()?.catch?.(()=>{})}
+pauseEl.addEventListener('mousedown',e=>{e.stopPropagation();resumeGame()});
 function audioBack(){if(ac&&ac.state==='suspended'&&!document.hidden&&document.hasFocus()&&(state==='play'||state==='dying'))ac.resume()}
-document.addEventListener('visibilitychange',()=>document.hidden?audioAway():audioBack());
-addEventListener('blur',audioAway);addEventListener('focus',audioBack);
+document.addEventListener('visibilitychange',()=>{if(document.hidden){pauseGame();audioAway()}});
+addEventListener('blur',()=>{pauseGame();audioAway()});addEventListener('focus',audioBack);
 let lockAsk=0;
 addEventListener('mousedown',()=>{if(state==='play'&&document.pointerLockElement!==renderer.domElement&&performance.now()-lockAsk>300){lockAsk=performance.now();renderer.domElement.requestPointerLock()?.catch?.(()=>{})}});
-document.addEventListener('pointerlockchange',()=>{if(state==='play'&&!document.pointerLockElement)say('Mouse released: click to look around again.',3)});
+document.addEventListener('pointerlockchange',()=>{if(state==='play'&&!document.pointerLockElement)pauseGame()});
 addEventListener('mousemove',e=>{if(document.pointerLockElement===renderer.domElement){player.yaw-=e.movementX*.0022;player.pitch=Math.max(-1.2,Math.min(1.2,player.pitch-e.movementY*.0022))}});
 
 function reset(){
@@ -1283,7 +1290,7 @@ const grinner=(()=>{
     const e=mk(new THREE.SphereGeometry(.026,20,16),eyeMatW,p.x,p.y,p.z*.97,hc);
     mk(new THREE.SphereGeometry(.0028,6,6),new THREE.MeshBasicMaterial({color:0x8a8478}),p.x+s*-.004,p.y+.005,p.z*.97+.024,hc)} // a pinprick of light deep in each pit
   // a faint warm light from below the chin: underlighting, so the face isn't flat in the flashlight
-  const under=new THREE.PointLight(0xff7a55,.6,.6,2);under.position.set(0,-.28,.42);hc.add(under);
+
   scene.add(g);
   return{g,body,hg,hc,head,upperJaw,lowerJaw,setCav,limbs:[legL,legR,armL,armR],curls,x:0,z:0,vx:0,vz:1,open:0,acc:0,teleT:0,unseenT:9,on:false,snd:null};
 })();
@@ -1472,8 +1479,11 @@ document.getElementById('btnNo').onclick=()=>begin(false);
 // ---------- LOOP ----------
 const clock=new THREE.Clock();const lid=document.getElementById('lid'),red=document.getElementById('red'),gazeEl=document.getElementById('gaze'),strainBar=document.querySelector('#strain div'),eyesEl=document.getElementById('eyes');
 let lidV=0,shake=0,jumpT=0,darkV=0,wasClosed=false;
-function loop(){
+const FPS=30;let lastFrame=0,frameN=0; // frame cap: steadier than an uneven 40-60, and it halves the face tracking work too
+function loop(t=0){
   requestAnimationFrame(loop);
+  if(t-lastFrame<1000/FPS-2)return;lastFrame=t;frameN++;
+  if(state==='paused'){clock.getDelta();return} // frozen while you're away
   const dt=Math.min(clock.getDelta(),.05),now=performance.now()/1000;
   if(useCam)updateEyes();
   if(state==='play'){
@@ -1610,6 +1620,6 @@ function loop(){
   composer.render();
 }
 reset();camera.position.set(player.x,1.65,player.z);loop();
-if(new URLSearchParams(location.search).has('debug'))window.__dbg={grinner,crawler,walker,mouse,monster,player,setGrin,music,hal,spawnHallu,hallus,halluMat,keys,decoys,renderer,get ac(){return ac},get master(){return master},get state(){return state},MAP}; // for testing only
+if(new URLSearchParams(location.search).has('debug'))window.__dbg={grinner,crawler,walker,mouse,monster,player,setGrin,music,hal,spawnHallu,hallus,halluMat,keys,decoys,renderer,get ac(){return ac},get frameN(){return frameN},get master(){return master},get state(){return state},MAP}; // for testing only
 </script>
 </body></html>

@@ -42,7 +42,9 @@ Every game is a run of nights. Each night is a **new random maze**, with the lig
 
 **The creature wanders off:** now and then, when you aren't looking and it's not close, it sinks into the floor and is gone for 8 to 22 seconds, then comes back somewhere far away. You won't know when it's gone.
 
-**Mouse:** if the mouse stops turning the view (after Esc or switching windows), click anywhere to take it back.
+**Pausing:** the game pauses whenever you leave it: press Esc, switch tab or window, or minimise. Everything freezes, the creatures included, and the sound stops. Click to carry on.
+
+**Performance:** the game runs at a steady 30 frames per second, rendering at one pixel per screen pixel with a half-resolution glow.
 
 **Hallucinations:** rarely (at most twice a night, often not at all), a shadowy figure appears at the very edge of your vision. They are only ever half visible, and only far from where your eyes point: as soon as your gaze drifts toward one, it shifts (steps aside, tips over, turns away or sinks) and is gone with a whisper. You can never look straight at one.
 
